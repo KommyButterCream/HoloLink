@@ -1,8 +1,179 @@
 #include "HoloLinkRuntimeApi.h"
+#include "PreviewSession.h"
+
+#include <memory> // for std::make_unique
+#include <new>    // for std::bad_alloc
+
+namespace
+{
+	template <typename Action>
+	HRESULT InvokeApi(Action&& action) noexcept
+	{
+		// C++ 예외가 관리 코드와의 호출 경계를 넘어가지 않도록 변환한다.
+		try
+		{
+			return action();
+		}
+		catch (const std::bad_alloc&)
+		{
+			return E_OUTOFMEMORY;
+		}
+		catch (...)
+		{
+			return E_FAIL;
+		}
+	}
+
+	template <typename Action>
+	HRESULT InvokePreview(HoloLinkPreviewHandle preview, Action&& action) noexcept
+	{
+		// 유효한 객체에 대한 UI 스레드 호출만 내부 구현으로 전달
+		if (preview == nullptr)
+		{
+			return E_POINTER;
+		}
+
+		return InvokeApi([&]() -> HRESULT
+			{
+				const HRESULT result = preview->CheckAccess();
+
+				if (FAILED(result))
+				{
+					return result;
+				}
+
+				return action(*preview);
+			});
+	}
+}
 
 extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
-    // 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-    return 1U;
+	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
+	return 1U;
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewCreate(
+	HWND parent,
+	std::int32_t width,
+	std::int32_t height,
+	HoloLinkPreviewHandle* preview,
+	HWND* window) noexcept
+{
+	// 실패 시 호출자에게 부분 생성된 객체나 HWND를 남기지 않는다.
+	if (preview != nullptr)
+	{
+		*preview = nullptr;
+	}
+
+	if (window != nullptr)
+	{
+		*window = nullptr;
+	}
+
+	if (preview == nullptr || window == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	return InvokeApi([&]() -> HRESULT
+		{
+			if (!IsWindow(parent) || width <= 0 || height <= 0)
+			{
+				return E_INVALIDARG;
+			}
+
+			if (GetWindowThreadProcessId(parent, nullptr) != GetCurrentThreadId())
+			{
+				return RPC_E_WRONG_THREAD;
+			}
+
+			auto session = std::make_unique<HoloLink::PreviewSession>();
+
+			const HRESULT result = session->Create(
+				parent,
+				width,
+				height);
+
+			if (FAILED(result))
+			{
+				return result;
+			}
+
+			*window = session->GetWindow();
+			*preview = session.release();
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewDestroy(HoloLinkPreviewHandle preview) noexcept
+{
+	// 빈 핸들은 이미 정리된 상태로 취급한다.
+	if (preview == nullptr)
+	{
+		return S_OK;
+	}
+
+	return InvokePreview(preview, [](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			const HRESULT result = session.Destroy();
+
+			if (FAILED(result))
+			{
+				return result;
+			}
+
+			delete &session;
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewResize(
+	HoloLinkPreviewHandle preview,
+	std::int32_t width,
+	std::int32_t height) noexcept
+{
+	// 물리 픽셀 기준의 새 영상 영역 크기를 전달한다.
+	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			return session.Resize(width, height);
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewFit(
+	HoloLinkPreviewHandle preview) noexcept
+{
+	// UI 스레드에서 화면 맞춤 요청을 전달한다.
+	return InvokePreview(preview, [](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			return session.Fit();
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewGetLastResult(
+	HoloLinkPreviewHandle preview,
+	HRESULT* result) noexcept
+{
+	// 조회 자체의 오류와 ImageView가 기록한 오류를 구분한다.
+	if (result == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	*result = E_PENDING;
+
+	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			*result = session.GetLastResult();
+
+			return S_OK;
+		});
 }

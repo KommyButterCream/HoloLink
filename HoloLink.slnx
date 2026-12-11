@@ -5,11 +5,17 @@
       <Platform Project="x64" />
     </ProjectType>
   </Configurations>
-  <Project Path="src/HoloLink.Runtime/HoloLink.Runtime.vcxproj" Id="9f29e30a-989f-42d7-bace-e3c86d951fe5" />
-  <Project Path="src/HoloLink.Client/HoloLink.Client.csproj" />
-  <Project Path="src/HoloLink.Managed/HoloLink.Managed.csproj" />
-  <Project Path="src/HoloLink.Presentation/HoloLink.Presentation.csproj" />
-  <Project Path="src/HoloLink.Server/HoloLink.Server.csproj" />
+  <Folder Name="/Apps/">
+    <Project Path="src/HoloLink.Server/HoloLink.Server.csproj" />
+    <Project Path="src/HoloLink.Client/HoloLink.Client.csproj" />
+  </Folder>
+  <Folder Name="/Shared/">
+    <Project Path="src/HoloLink.Presentation/HoloLink.Presentation.csproj" />
+    <Project Path="src/HoloLink.Managed/HoloLink.Managed.csproj" />
+  </Folder>
+  <Folder Name="/Native/">
+    <Project Path="src/HoloLink.Runtime/HoloLink.Runtime.vcxproj" Id="9f29e30a-989f-42d7-bace-e3c86d951fe5" />
+  </Folder>
   <Folder Name="/Modules/">
     <Project Path="../../Module/Core/Core/Core.vcxproj" Id="e3bd70c4-fc37-4703-9a54-152fd00bdea2" />
     <Project Path="../../Module/D3D11Engine/D3D11Engine/D3D11Engine.vcxproj" Id="ec25124d-4c9f-40f6-8b16-ecd4db749cc8" />
