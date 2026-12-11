@@ -7,10 +7,33 @@ internal static partial class NativeMethods
 {
     private const string LibraryName = "HoloLink.Runtime.dll";
 
-    [LibraryImport(
-        LibraryName,
-        EntryPoint = "HoloLink_GetAbiVersion")]
-    [UnmanagedCallConv(
-        CallConvs = new[] { typeof(CallConvCdecl) })]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_GetAbiVersion")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetAbiVersion();
+
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewCreate")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewCreate(
+        nint parent,
+        int width,
+        int height,
+        out nint preview,
+        out nint window);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewDestroy")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewDestroy(nint preview);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewResize")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewResize(nint preview, int width, int height);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewFit")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewFit(nint preview);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewGetLastResult")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewGetLastResult(nint preview, out int result);
 }

@@ -1,0 +1,113 @@
+using System.Runtime.InteropServices;
+using HoloLink.Managed.Interop;
+
+namespace HoloLink.Managed;
+
+// 생성한 UI 스레드에서 사용하고 부모 HWND가 파괴되기 전에 Dispose한다.
+public sealed class NativePreviewSession : IDisposable
+{
+    private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
+
+    private nint _handle;
+    private nint _window;
+
+    public NativePreviewSession(nint parent, int width, int height)
+    {
+        RuntimeCompatibility.EnsureCompatible();
+
+        int result = NativeMethods.PreviewCreate(
+            parent,
+            width,
+            height,
+            out _handle,
+            out _window);
+
+        ThrowIfFailed(result, "미리보기 생성");
+    }
+
+    // 빌린 HWND 이며 호출자가 직접 DestroyWindow를 호출하면 안된다.
+    public nint WindowHandle
+    {
+        get
+        {
+            VerifyAccessAndLifetime();
+            return _window;
+        }
+    }
+
+    public void Resize(int width, int height)
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.PreviewResize(
+            _handle,
+            width,
+            height);
+
+        ThrowIfFailed(result, "미리보기 크기 변경");
+    }
+
+    public void Fit()
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.PreviewFit(_handle);
+
+        ThrowIfFailed(result, "화면 맞춤");
+    }
+
+    public int GetLastResult()
+    {
+        VerifyAccessAndLifetime();
+
+        int queryResult = NativeMethods.PreviewGetLastResult(
+            _handle,
+            out int result);
+
+        ThrowIfFailed(queryResult, "미리보기 상태 조회");
+
+        return result;
+    }
+
+    public void Dispose()
+    {
+        if (_handle == 0)
+        {
+            return;
+        }
+
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.PreviewDestroy(_handle);
+
+        ThrowIfFailed(result, "미리보기 해제");
+
+        _handle = 0;
+        _window = 0;
+    }
+
+    private void VerifyAccessAndLifetime()
+    {
+        if (Environment.CurrentManagedThreadId != _ownerThreadId)
+        {
+            throw new InvalidOperationException(
+              "미리보기는 생성한 UI 스레드에서만 사용할 수 있습니다.");
+        }
+
+        if (_handle == 0)
+        {
+            throw new ObjectDisposedException(nameof(NativePreviewSession));
+        }
+    }
+
+    private static void ThrowIfFailed(int result, string operation)
+    {
+        // HRESULT는 음수일 때 실패이며 원래 코드를 예외에 유지한다.
+        if (result < 0)
+        {
+            throw new COMException(
+                $"{operation}에 실패했습니다. HRESULT: 0x{result:X8}",
+                result);
+        }
+    }
+}
