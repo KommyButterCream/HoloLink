@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "HoloLink.Client": {
+      "commandName": "Project",
+      "nativeDebugging": true
+    }
+  }
+}

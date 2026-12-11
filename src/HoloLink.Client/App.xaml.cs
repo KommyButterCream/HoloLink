@@ -1,14 +1,21 @@
-﻿using System.Configuration;
-using System.Data;
 using System.Windows;
+using HoloLink.Presentation;
 
-namespace HoloLink.Client
+namespace HoloLink.Client;
+
+public partial class App : Application
 {
-    /// <summary>
-    /// Interaction logic for App.xaml
-    /// </summary>
-    public partial class App : Application
+    protected override void OnStartup(StartupEventArgs e)
     {
-    }
+        base.OnStartup(e);
 
+        if (!RuntimeStartup.TryInitialize())
+        {
+            Shutdown(1);
+            return;
+        }
+
+        MainWindow = new MainWindow();
+        MainWindow.Show();
+    }
 }

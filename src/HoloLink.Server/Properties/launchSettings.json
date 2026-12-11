@@ -1,0 +1,8 @@
+{
+  "profiles": {
+    "HoloLink.Server": {
+      "commandName": "Project",
+      "nativeDebugging": true
+    }
+  }
+}
