@@ -1,0 +1,4 @@
+<Project>
+  <Import Project="$(MSBuildThisFileDirectory)build\HoloLink.CopyNative.targets"
+          Condition="'$(MSBuildProjectName)' == 'HoloLink.Server' Or '$(MSBuildProjectName)' == 'HoloLink.Client'" />
+</Project>

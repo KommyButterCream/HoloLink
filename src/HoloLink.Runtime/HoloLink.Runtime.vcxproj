@@ -155,6 +155,7 @@
     <ClInclude Include="HoloLinkRuntimeApi.h" />
     <ClCompile Include="HoloLinkRuntimeApi.cpp" />
   </ItemGroup>
+  <Import Project="..\..\build\HoloLink.NativeModules.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">
   </ImportGroup>

@@ -9,4 +9,12 @@
     <ProjectReference Include="..\HoloLink.Presentation\HoloLink.Presentation.csproj" />
     <ProjectReference Include="..\HoloLink.Managed\HoloLink.Managed.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\HoloLink.Runtime\HoloLink.Runtime.vcxproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <SkipGetTargetFrameworkProperties>true</SkipGetTargetFrameworkProperties>
+      <Private>false</Private>
+      <AdditionalProperties>SolutionDir=$(HoloLinkRoot);PreferredToolArchitecture=x64</AdditionalProperties>
+    </ProjectReference>
+  </ItemGroup>
 </Project>

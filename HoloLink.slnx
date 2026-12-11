@@ -10,4 +10,12 @@
   <Project Path="src/HoloLink.Managed/HoloLink.Managed.csproj" />
   <Project Path="src/HoloLink.Presentation/HoloLink.Presentation.csproj" />
   <Project Path="src/HoloLink.Server/HoloLink.Server.csproj" />
+  <Folder Name="/Modules/">
+    <Project Path="../../Module/Core/Core/Core.vcxproj" Id="e3bd70c4-fc37-4703-9a54-152fd00bdea2" />
+    <Project Path="../../Module/D3D11Engine/D3D11Engine/D3D11Engine.vcxproj" Id="ec25124d-4c9f-40f6-8b16-ecd4db749cc8" />
+    <Project Path="../../Module/D3D11DuplicateEngine/D3D11DuplicateEngine/D3D11DuplicateEngine.vcxproj" Id="3c17fa80-6514-434b-bc34-efd2203765be" />
+    <Project Path="../../Module/NvCodec/NvCodec/NvCodec.vcxproj" Id="a074873b-b8ae-4415-bcd0-0ed579ea6dcb" />
+    <Project Path="../../Module/D3D11ImageView/D3D11ImageView/D3D11ImageView.vcxproj" Id="1ba7aa1c-dc08-4a2b-b23c-8906ab8758f4" />
+    <Project Path="../../Module/IOCPNetwork/IOCPNetwork/IOCPNetwork.vcxproj" Id="ed18f67e-82cb-4ada-a3e8-958381f4dbf9" />
+  </Folder>
 </Solution>

@@ -1,5 +1,7 @@
 <Project>
   <PropertyGroup>
+    <HoloLinkRoot>$(MSBuildThisFileDirectory)</HoloLinkRoot>
+    <HoloLinkModuleRoot>$(HoloLinkRoot)..\..\Module\</HoloLinkModuleRoot>
     <PreferredToolArchitecture>x64</PreferredToolArchitecture>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectExtension)' == '.csproj'">
@@ -7,5 +9,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'HoloLink.Server' Or '$(MSBuildProjectName)' == 'HoloLink.Client'">
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
 </Project>

@@ -1,0 +1,36 @@
+<Project>
+  <PropertyGroup>
+    <HoloLinkModuleRoot Condition="'$(HoloLinkModuleRoot)' == ''">$(MSBuildThisFileDirectory)..\..\..\Module\</HoloLinkModuleRoot>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(HoloLinkModuleRoot);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(HoloLinkModuleRoot)Core\Core\Core.vcxproj">
+      <Project>{e3bd70c4-fc37-4703-9a54-152fd00bdea2}</Project>
+      <LinkLibraryDependencies>true</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="$(HoloLinkModuleRoot)D3D11Engine\D3D11Engine\D3D11Engine.vcxproj">
+      <Project>{ec25124d-4c9f-40f6-8b16-ecd4db749cc8}</Project>
+      <LinkLibraryDependencies>true</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="$(HoloLinkModuleRoot)D3D11DuplicateEngine\D3D11DuplicateEngine\D3D11DuplicateEngine.vcxproj">
+      <Project>{3c17fa80-6514-434b-bc34-efd2203765be}</Project>
+      <LinkLibraryDependencies>true</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="$(HoloLinkModuleRoot)NvCodec\NvCodec\NvCodec.vcxproj">
+      <Project>{a074873b-b8ae-4415-bcd0-0ed579ea6dcb}</Project>
+      <LinkLibraryDependencies>true</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="$(HoloLinkModuleRoot)D3D11ImageView\D3D11ImageView\D3D11ImageView.vcxproj">
+      <Project>{1ba7aa1c-dc08-4a2b-b23c-8906ab8758f4}</Project>
+      <LinkLibraryDependencies>true</LinkLibraryDependencies>
+    </ProjectReference>
+    <ProjectReference Include="$(HoloLinkModuleRoot)IOCPNetwork\IOCPNetwork\IOCPNetwork.vcxproj">
+      <Project>{ed18f67e-82cb-4ada-a3e8-958381f4dbf9}</Project>
+      <LinkLibraryDependencies>true</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+</Project>

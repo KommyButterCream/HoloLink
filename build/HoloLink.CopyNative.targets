@@ -1,0 +1,31 @@
+<Project>
+  <ItemGroup>
+    <HoloLinkNativeProject Include="$(HoloLinkRoot)src\HoloLink.Runtime\HoloLink.Runtime.vcxproj" />
+    <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)D3D11Engine\D3D11Engine\D3D11Engine.vcxproj" />
+    <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)D3D11DuplicateEngine\D3D11DuplicateEngine\D3D11DuplicateEngine.vcxproj" />
+    <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)NvCodec\NvCodec\NvCodec.vcxproj" />
+    <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)D3D11ImageView\D3D11ImageView\D3D11ImageView.vcxproj" />
+    <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)IOCPNetwork\IOCPNetwork\IOCPNetwork.vcxproj" />
+  </ItemGroup>
+  <Target Name="HoloLinkCopyNativeFiles" AfterTargets="Build"
+          Condition="'$(DesignTimeBuild)' != 'true'">
+    <Error Condition="'$(Platform)' != 'x64'" Text="HoloLink는 x64 구성으로 빌드해야 합니다." />
+    <!-- 각 모듈의 실제 출력 경로를 조회한다. -->
+    <MSBuild Projects="@(HoloLinkNativeProject)" Targets="GetTargetPath" BuildInParallel="false"
+             Properties="Configuration=$(Configuration);Platform=x64;SolutionDir=$(HoloLinkRoot);PreferredToolArchitecture=x64"
+             RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;SelfContained">
+      <Output TaskParameter="TargetOutputs" ItemName="_HoloLinkNativeDll" />
+    </MSBuild>
+    <Error Condition="'@(_HoloLinkNativeDll->Count())' != '6'" Text="네이티브 DLL 출력 경로 6개를 확인하지 못했습니다." />
+    <Error Condition="!Exists('%(_HoloLinkNativeDll.Identity)')" Text="네이티브 DLL이 없습니다: %(_HoloLinkNativeDll.Identity)" />
+    <ItemGroup>
+      <_HoloLinkNativePdb Include="@(_HoloLinkNativeDll->'%(RootDir)%(Directory)%(Filename).pdb')" />
+    </ItemGroup>
+    <MakeDir Directories="$(TargetDir)" />
+    <Copy SourceFiles="@(_HoloLinkNativeDll)" DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true" />
+    <!-- 현재 구성의 PDB가 존재하는 경우에만 복사한다. -->
+    <Copy SourceFiles="%(_HoloLinkNativePdb.Identity)" DestinationFolder="$(TargetDir)"
+          SkipUnchangedFiles="true" Condition="Exists('%(_HoloLinkNativePdb.Identity)')" />
+    <Message Importance="high" Text="HoloLink 네이티브 DLL/PDB 복사 완료: $(Configuration)|$(Platform) → $(TargetDir)" />
+  </Target>
+</Project>

@@ -26,3 +26,6 @@ ARM64/
 
 # 로컬 에이전트 지침
 [Aa][Gg][Ee][Nn][Tt][Ss].[Mm][Dd]
+
+# D3D11Engine이 생성하는 컴파일된 셰이더
+/Shaders/
