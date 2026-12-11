@@ -177,3 +177,48 @@ HoloLink_PreviewGetLastResult(
 			return S_OK;
 		});
 }
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewStartCapture(
+	HoloLinkPreviewHandle preview,
+	std::uint32_t outputIndex,
+	std::uint32_t targetFps) noexcept
+{
+	// 초기화 완료가 아닌 시작 요청 접수 결과를 반환한다.
+	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			return session.StartCapture(outputIndex, targetFps);
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewStopCapture(
+	HoloLinkPreviewHandle preview) noexcept
+{
+	// UI 스레드를 기다리게 하지 않고 정지만 요청한다.
+	return InvokePreview(preview, [](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			session.StopCapture();
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewPumpCapture(
+	HoloLinkPreviewHandle preview,
+	HoloLinkCaptureState* state) noexcept
+{
+	// 처리 결과와 UI에 표시할 상태를 분리해 반환한다.
+	if (state == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	*state = HoloLinkCaptureState::Idle;
+
+	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			*state = session.PumpCapture();
+			return S_OK;
+		});
+}

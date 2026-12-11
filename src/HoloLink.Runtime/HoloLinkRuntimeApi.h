@@ -26,6 +26,16 @@ namespace HoloLink
 // 내부 객체의 주소만 전달하며 호출자는 내용을 접근하거나 직접 삭제하지 않는다.
 using HoloLinkPreviewHandle = HoloLink::PreviewSession*;
 
+// UI 가 표시할 캡쳐 작업의 진행 상태
+enum class HoloLinkCaptureState : std::uint32_t
+{
+	Idle,
+	Starting,
+	Running,
+	Stopping,
+	Faulted
+};
+
 extern "C"
 {
 	// 아래 미리보기 API는 생성한 UI 스레드에서 호출하며, 해제 후 핸들을 재사용하지 않는다.
@@ -44,6 +54,7 @@ extern "C"
 			HWND* window) noexcept;
 
 	// 부모 창 파괴 전에 명시적으로 해제한다. 성공 시에만 핸들이 무효이며 nullptr은 허용한다.
+	// 캡처 작업이 남아 있으면 ERROR_BUSY를 반환하며 객체를 삭제하지 않는다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_PreviewDestroy(HoloLinkPreviewHandle preview) noexcept;
 
@@ -61,5 +72,20 @@ extern "C"
 	// 함수 반환값은 조회 성공 여부이고 result는 ImageView의 마지막 처리 결과다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_PreviewGetLastResult(HoloLinkPreviewHandle preview, HRESULT* result) noexcept;
+
+	// 초기화 요청을 접수한다. 완료 상태는 PumpCapture로 확인한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_PreviewStartCapture(
+			HoloLinkPreviewHandle preview,
+			std::uint32_t outputIndex,
+			std::uint32_t targetFps) noexcept;
+
+	// 신규 제출을 중단하고 비동기 정지를 요청한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_PreviewStopCapture(HoloLinkPreviewHandle preview) noexcept;
+
+	// UI 스레드에서 주기적으로 호출해 표시와 종료 절차를 진행한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_PreviewPumpCapture(HoloLinkPreviewHandle preview, HoloLinkCaptureState* state) noexcept;
 
 }

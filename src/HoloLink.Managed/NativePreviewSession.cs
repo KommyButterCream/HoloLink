@@ -3,6 +3,15 @@ using HoloLink.Managed.Interop;
 
 namespace HoloLink.Managed;
 
+public enum PreviewCaptureState : uint
+{
+    Idle,
+    Starting,
+    Running,
+    Stopping,
+    Faulted
+}
+
 // 생성한 UI 스레드에서 사용하고 부모 HWND가 파괴되기 전에 Dispose한다.
 public sealed class NativePreviewSession : IDisposable
 {
@@ -84,6 +93,40 @@ public sealed class NativePreviewSession : IDisposable
 
         _handle = 0;
         _window = 0;
+    }
+
+    public void StartCapture(uint outputIndex, uint targetFps)
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.PreviewStartCapture(
+            _handle,
+            outputIndex,
+            targetFps);
+
+        ThrowIfFailed(result, "캡처 시작 요청");
+    }
+
+    public void StopCapture()
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.PreviewStopCapture(_handle);
+
+        ThrowIfFailed(result, "캡처 정지 요청");
+    }
+
+    public PreviewCaptureState PumpCapture()
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.PreviewPumpCapture(
+            _handle,
+            out PreviewCaptureState state);
+
+        ThrowIfFailed(result, "캡처 처리");
+
+        return state;
     }
 
     private void VerifyAccessAndLifetime()

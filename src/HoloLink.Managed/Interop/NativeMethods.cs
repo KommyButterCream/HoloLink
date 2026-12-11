@@ -36,4 +36,19 @@ internal static partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewGetLastResult")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int PreviewGetLastResult(nint preview, out int result);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewStartCapture")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewStartCapture(
+        nint preview,
+        uint outputIndex,
+        uint targetFps);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewStopCapture")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewStopCapture(nint preview);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewPumpCapture")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewPumpCapture(nint preview, out PreviewCaptureState state);
 }

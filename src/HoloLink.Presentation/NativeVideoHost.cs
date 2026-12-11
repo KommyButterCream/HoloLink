@@ -1,12 +1,98 @@
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using HoloLink.Managed;
+using System.Windows.Threading;
 
 namespace HoloLink.Presentation;
 
 public sealed class NativeVideoHost : HwndHost
 {
     private NativePreviewSession? _preview;
+
+    private readonly DispatcherTimer _captureTimer;
+
+    public PreviewCaptureState CaptureState { get; private set; } = PreviewCaptureState.Idle;
+
+    public event EventHandler? CaptureStateChanged;
+
+    public NativeVideoHost()
+    {
+        _captureTimer = new DispatcherTimer(
+            DispatcherPriority.Background,
+            Dispatcher)
+        {
+            Interval = TimeSpan.FromMilliseconds(16)
+        };
+
+        _captureTimer.Tick += OnCaptureTick;
+    }
+
+    public void StartCapture(uint outputIndex = 0, uint targetFps = 60)
+    {
+        VerifyAccess();
+
+        GetPreview().StartCapture(outputIndex, targetFps);
+
+        _captureTimer.Start();
+        SetCaptureState(PreviewCaptureState.Starting);
+    }
+
+    public async Task StopCaptureAsync()
+    {
+        VerifyAccess();
+
+        if (_preview is null)
+        {
+            return;
+        }
+
+        _preview.StopCapture();
+
+        while (_preview is not null)
+        {
+            PreviewCaptureState state = _preview.PumpCapture();
+            if (state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
+            {
+                // 이벤트에서 새 실행을 시작해도 새 타이머를 끄지 않는다.
+                _captureTimer.Stop();
+                SetCaptureState(state);
+                return;
+            }
+
+            SetCaptureState(state);
+
+            // UI 메시지 처리를 계속 허용하면서 종료 단계를 진행한다.
+            await Task.Delay(16);
+        }
+    }
+
+    private void OnCaptureTick(object? sender, EventArgs e)
+    {
+        if (_preview is null)
+        {
+            _captureTimer.Stop();
+            return;
+        }
+
+        PreviewCaptureState state = _preview.PumpCapture();
+        if (state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
+        {
+            _captureTimer.Stop();
+        }
+
+        SetCaptureState(state);
+    }
+
+    private void SetCaptureState(PreviewCaptureState state)
+    {
+        if (CaptureState == state)
+        {
+            return;
+        }
+
+        CaptureState = state;
+        CaptureStateChanged?.Invoke(this, EventArgs.Empty);
+    }
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
@@ -78,10 +164,14 @@ public sealed class NativeVideoHost : HwndHost
     {
         if (_preview is null)
         {
+            _captureTimer.Stop();
             return;
         }
 
+        // 정지 완료 전 해제는 실패하며 이 경우 타이머와 객체를 유지한다.
         _preview.Dispose();
+
+        _captureTimer.Stop();
         _preview = null;
     }
 }

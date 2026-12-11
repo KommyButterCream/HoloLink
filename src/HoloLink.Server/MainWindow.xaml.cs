@@ -11,6 +11,8 @@ namespace HoloLink.Server
     public partial class MainWindow : Window
     {
         private NativeVideoHost? _videoHost;
+        private bool _isClosing;
+        private bool _closeCompleted;
         public MainWindow()
         {
             InitializeComponent();
@@ -60,32 +62,54 @@ namespace HoloLink.Server
             }
         }
 
-        protected override void OnClosing(CancelEventArgs e)
+        protected override async void OnClosing(CancelEventArgs e)
         {
             base.OnClosing(e);
 
-            if (e.Cancel)
+            if (e.Cancel || _closeCompleted)
             {
                 return;
             }
 
+            e.Cancel = true;
+
+            if (_isClosing)
+            {
+                return;
+            }
+
+            _isClosing = true;
+
             try
             {
-                _videoHost?.Dispose();
+                // 현재 Closing 호출이 반환된 뒤 종료 절차를 이어간다.
+                await System.Windows.Threading.Dispatcher.Yield(
+                    System.Windows.Threading.DispatcherPriority.Background);
+
+                if (_videoHost is not null)
+                {
+                    await _videoHost.StopCaptureAsync();
+                    _videoHost.Dispose();
+                }
 
                 VideoContainer.Child = null;
                 _videoHost = null;
+
+                _closeCompleted = true;
+                Close();
             }
             catch (COMException error)
             {
-                e.Cancel = true;
-
                 MessageBox.Show(
                     this,
                     $"영상 창을 정리하지 못했습니다.\n\n{error.Message}",
                     "HoloLink",
                     MessageBoxButton.OK,
                     MessageBoxImage.Error);
+            }
+            finally
+            {
+                _isClosing = false;
             }
         }
     }
