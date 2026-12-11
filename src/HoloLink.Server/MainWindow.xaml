@@ -5,8 +5,16 @@
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:HoloLink.Server"
         mc:Ignorable="d"
-        Title="HoloLink Server" Height="450" Width="800">
-    <Grid>
+        Title="HoloLink Server"
+        Width="1200"
+        Height="800"
+        MinWidth="1200"
+        MinHeight="800"
+        Background="#1E1F22">
 
+    <Grid Margin="16">
+        <Border
+            x:Name="VideoContainer"
+            Background="Black"/>
     </Grid>
 </Window>
