@@ -8,6 +8,7 @@
 #include <memory>  // for std::make_unique
 #include <mutex>   // for std::lock_guard, std::mutex
 #include <new>     // for std::bad_alloc
+#include <span>    // for std::span, std::as_bytes
 #include <utility> // for std::move
 #include <vector>  // for std::vector
 
@@ -127,8 +128,13 @@ namespace HoloLink
         config.targetFps = targetFps;
 
         m_captureResult.store(S_OK);
+
         m_firstFrame = true;
         m_fitPending.store(false);
+
+        m_controlWake.store(false);
+        m_retryKeyFrame.store(false);
+
         m_run = std::make_unique<CaptureRun>();
         m_phase.store(WorkerPhase::Initializing);
 
@@ -159,19 +165,93 @@ namespace HoloLink
 
     void PreviewSession::RequestStop() noexcept
     {
-        // 콜백에서는 정지만 요청하고 실제 스레드 종료는 제어 스레드에 맡긴다.
-        auto& phase = m_phase;
-        auto current = phase.load();
+        // 실제 종료는 제어 스레드에서 수행하고 호출자는 상태만 변경한다.
+        auto current = m_phase.load();
 
         while (current == WorkerPhase::Initializing || current == WorkerPhase::Capturing)
         {
-            if (phase.compare_exchange_weak(current, WorkerPhase::Stopping))
+            if (m_phase.compare_exchange_weak(current, WorkerPhase::Stopping))
             {
-                phase.notify_one();
+                NotifyControlThread();
+
                 SetEvent(m_changed);
+
                 return;
             }
         }
+    }
+
+    void PreviewSession::NotifyControlThread() noexcept
+    {
+        // 대기 전에 발생한 요청도 유실되지 않도록 상태를 먼저 기록한다.
+        m_controlWake.store(true);
+
+        m_controlWake.notify_one();
+    }
+
+    void PreviewSession::WaitForControlRequests(CaptureRun& run)
+    {
+        // 새로운 스레드를 추가하지 않고 정지 및 IDR 요청을 처리한다.
+        while (m_phase.load() == WorkerPhase::Capturing)
+        {
+            m_controlWake.wait(false);
+            m_controlWake.store(false);
+
+            if (m_phase.load() != WorkerPhase::Capturing)
+            {
+                break;
+            }
+
+            // 일반 캡처 제출이 재시도를 해소했는지 잠금 안에서 확인한다.
+            std::lock_guard<std::mutex> lock(m_encodeSubmitMutex);
+            const bool requested = run.server.ConsumeKeyFrameRequest();
+            const bool retry = m_retryKeyFrame.exchange(false);
+
+            if (!requested && !retry)
+            {
+                continue;
+            }
+
+            const HRESULT result = SubmitRequestedKeyFrame(run);
+
+            if (FAILED(result))
+            {
+                RecordCaptureError(result);
+
+                break;
+            }
+        }
+    }
+
+    HRESULT PreviewSession::SubmitRequestedKeyFrame(CaptureRun& run)
+    {
+        // 호출자가 제출 잠금을 보유한 상태에서 최신 이미지를 IDR로 다시 제출한다.
+        if (m_phase.load() != WorkerPhase::Capturing)
+        {
+            return S_FALSE;
+        }
+
+        run.encoder.RequestKeyFrame();
+
+        FrameLease latestLease = run.capture.AcquireLatestFrame();
+
+        if (!latestLease)
+        {
+            // 최초 화면이 아직 발행되지 않았다면 다음 캡처 입력에 IDR 요청이 적용된다.
+            return S_FALSE;
+        }
+
+        // 반납 콜백이 제출 준비와 겹치는 경우에도 재시도 기회를 유지한다.
+        m_retryKeyFrame.store(true);
+
+        const HRESULT result = SubmitEncodeFrame(latestLease);
+
+        if (result != S_FALSE)
+        {
+            m_retryKeyFrame.store(false);
+        }
+
+        return result;
     }
 
     void PreviewSession::RunCapture(CaptureRun& run, CaptureConfig config)
@@ -179,6 +259,11 @@ namespace HoloLink
         // 시작 실패와 정상 정지 모두 같은 순서로 자원을 정리한다.
         try
         {
+            run.server.SetKeyFrameRequestCallback([this]() noexcept
+            {
+                NotifyControlThread();
+            });
+
             HRESULT result = InitializeCapture(run, config);
 
             if (SUCCEEDED(result) && m_phase.load() == WorkerPhase::Initializing)
@@ -207,7 +292,7 @@ namespace HoloLink
                 if (m_phase.compare_exchange_strong(expected, WorkerPhase::Capturing))
                 {
                     SetEvent(m_changed);
-                    m_phase.wait(WorkerPhase::Capturing);
+                    WaitForControlRequests(run);
                 }
             }
         }
@@ -504,6 +589,13 @@ namespace HoloLink
         if (!self.ReleaseEncodeFrame(frame))
         {
             self.RecordCaptureError(E_UNEXPECTED);
+
+            return;
+        }
+
+        if (self.m_retryKeyFrame.load())
+        {
+            self.NotifyControlThread();
         }
     }
 
@@ -538,12 +630,21 @@ namespace HoloLink
             return S_OK;
         }
 
-        // 미리보기 사용권을 이동하기 전에 동일한 프레임을 인코더에 제출한다.
-        const HRESULT encodeResult = SubmitEncodeFrame(previewLease);
-
-        if (FAILED(encodeResult))
         {
-            return encodeResult;
+            // 제어 스레드의 IDR 재제출과 동시에 인코더에 접근하지 않는다.
+            std::lock_guard<std::mutex> lock(m_encodeSubmitMutex);
+
+            const HRESULT encodeResult = SubmitEncodeFrame(previewLease);
+
+            if (FAILED(encodeResult))
+            {
+                return encodeResult;
+            }
+
+            if (encodeResult == S_OK)
+            {
+                m_retryKeyFrame.store(false);
+            }
         }
 
         return SubmitImageViewFrame(std::move(previewLease));
@@ -754,7 +855,24 @@ namespace HoloLink
             return E_UNEXPECTED;
         }
 
-        // 네트워크 연결 단계에서 송신 버퍼가 압축 데이터를 소유하도록 구성한다.
+        auto& run = *m_run;
+
+        // 서버가 시작되기 전에는 인코딩 결과를 소비하지 않는다.
+        if (run.streamInfo.epoch == 0)
+        {
+            return S_OK;
+        }
+
+        Protocol::EncodedFrameView frame{};
+        frame.epoch = run.streamInfo.epoch;
+        frame.frameId = ++run.nextStreamFrameId;
+        frame.isIdr = packet.isKeyFrame;
+        frame.data = std::as_bytes(std::span{ packet.data, packet.size });
+
+        if (!run.server.BroadcastFrame(frame))
+        {
+            return E_FAIL;
+        }
 
         return S_OK;
     }

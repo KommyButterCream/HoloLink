@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HoloLinkRuntimeApi.h"
+#include "StreamingServer.h"
 
 #include "D3D11Engine/Core/D3D11RenderEngine.h"
 #include "D3D11DuplicateEngine/D3D11DuplicateEngine/D3D11DuplicateEngine.h"
@@ -79,6 +80,13 @@ namespace HoloLink
             D3D11RenderEngine captureEngine;
             D3D11DuplicateEngine capture;
 
+            // 인코더의 마지막 출력 콜백까지 서버와 스트림 정보를 유지한다.
+            Protocol::StreamInfo streamInfo{};
+            StreamingServer server;
+
+            // 네트워크에 전달하는 영상 프레임의 순번
+            std::uint64_t nextStreamFrameId = 0;
+
             // 인코딩 전용 장치와 H.264 인코더
             D3D11RenderEngine encodeEngine;
             D3D11NvEncoder encoder;
@@ -104,6 +112,11 @@ namespace HoloLink
 
         void RunCapture(CaptureRun& run, CaptureConfig config);
         void RequestStop() noexcept;
+        void NotifyControlThread() noexcept;
+
+        void WaitForControlRequests(CaptureRun& run);
+
+        [[nodiscard]] HRESULT SubmitRequestedKeyFrame(CaptureRun& run);
 
         // =====================================================================
         // D3D11 장치 초기화
@@ -187,6 +200,11 @@ namespace HoloLink
         // C# 이 처리해야 할 일이 생기면 SetEvent() 호출
         const HANDLE m_changed;
         std::atomic<WorkerPhase> m_phase = WorkerPhase::Finished;
+        // 정지 및 IDR 요청이 발생하면 대기 중인 제어 스레드를 깨운다.
+        std::atomic<bool> m_controlWake = false;
+
+        // 최신 프레임 사용권을 즉시 확보하지 못한 경우 반납 시 재시도한다.
+        std::atomic<bool> m_retryKeyFrame = false;
         std::atomic<bool> m_fitPending = false;
 
         std::uint64_t m_viewerPoolGeneration = 0;
@@ -195,8 +213,11 @@ namespace HoloLink
         // 첫 실패를 보존하며 제어·렌더 스레드에서도 기록할 수 있다.
         std::atomic<HRESULT> m_captureResult = S_OK;
 
+        // 캡처 스레드와 제어 스레드의 인코더 입력 제출을 직렬화한다.
+        std::mutex m_encodeSubmitMutex; // 인코더 입력 준비와 제출 순서
+
         // 캡처 제출과 미리보기 및 인코더 반납 콜백이 함께 접근한다.
-        std::mutex m_framesMutex;
+        std::mutex m_framesMutex;   // 프레임 사용권 및 입력 토큰
         std::vector<PendingFrame> m_pendingFrames;
 
         // m_framesMutex를 잡은 상태에서 발급하며 0은 사용하지 않는다.

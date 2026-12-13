@@ -14,6 +14,7 @@
 #include <mutex>   // for std::mutex
 #include <span>    // for std::span
 #include <vector>  // for std::vector
+#include <functional> // for std::function
 
 namespace HoloLink
 {
@@ -51,6 +52,7 @@ namespace HoloLink
         // 인코더 완료 스레드에서 순차 호출하며 압축 데이터는 호출 동안만 참조한다.
         [[nodiscard]] bool BroadcastFrame(const Protocol::EncodedFrameView& frame) noexcept;
         [[nodiscard]] bool ConsumeKeyFrameRequest() noexcept;
+        void SetKeyFrameRequestCallback(std::function<void()> callback);
         [[nodiscard]] std::size_t GetClientCount() const;
 
     private:
@@ -62,7 +64,8 @@ namespace HoloLink
         {
             AwaitingReady,
             AwaitingIdr,
-            Streaming
+            Streaming,
+            Closing
         };
 
         struct Client
@@ -89,6 +92,7 @@ namespace HoloLink
         [[nodiscard]] bool SendFrame(IOCPNetwork::ConnectionId id, std::span<const IOCPNetwork::Packet> packets);
 
         void MarkClientStreaming(IOCPNetwork::ConnectionId id);
+        void DisconnectClient(IOCPNetwork::ConnectionId id);
 
     private:
         // =====================================================================
@@ -103,6 +107,9 @@ namespace HoloLink
 
         // 여러 클라이언트의 IDR 요청을 하나로 합친다.
         std::atomic<bool> m_keyFrameRequested = false;
+
+        // 실행 중에는 변경하지 않으며 스트림 준비 완료 시 제어 스레드를 깨운다.
+        std::function<void()> m_keyFrameRequestCallback;
 
         // =====================================================================
         // 브로드캐스트 작업 공간 / 네트워크 엔진

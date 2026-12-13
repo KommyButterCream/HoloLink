@@ -6,13 +6,14 @@
 
 #include <algorithm> // for std::ranges::find
 #include <cstddef>   // for std::size_t
-#include <cstdint>   // for std::uint64_t
+#include <cstdint>   // for std::uint32_t, std::uint64_t
 #include <exception> // for std::terminate
 #include <mutex>     // for std::lock_guard, std::mutex
 #include <new>       // for std::bad_alloc
 #include <stdexcept> // for std::runtime_error, std::length_error
 #include <utility>   // for std::move
 #include <vector>    // for std::erase_if
+#include <functional> // for std::function
 
 namespace HoloLink
 {
@@ -22,16 +23,16 @@ namespace HoloLink
         IOCPNetwork::ConnectionEvents events{};
 
         events.connected = [this](IOCPNetwork::ClientSession& session)
-        {
-            OnConnected(session);
-        };
+            {
+                OnConnected(session);
+            };
 
         events.disconnected = [this](
             IOCPNetwork::ClientSession& session,
             IOCPNetwork::DisconnectInfo info)
-        {
-            OnDisconnected(session, info);
-        };
+            {
+                OnDisconnected(session, info);
+            };
 
         if (!m_server.SetConnectionEvents(std::move(events)))
         {
@@ -139,10 +140,76 @@ namespace HoloLink
         return result;
     }
 
+    bool StreamingServer::BroadcastFrame(const Protocol::EncodedFrameView& frame) noexcept
+    {
+        // 송신 대상을 선정하고 한 번 구성한 영상 패킷을 각 연결에 공유한다.
+        if (m_streamInfo.epoch == 0 ||
+            frame.epoch != m_streamInfo.epoch ||
+            frame.frameId == 0 ||
+            frame.data.empty() ||
+            frame.data.size() > Protocol::MaxFrameBytes)
+        {
+            return false;
+        }
+
+        try
+        {
+            // 첫 IDR을 기다리는 연결에는 일반 프레임을 보내지 않는다.
+            SelectFrameTargets(frame.isIdr);
+
+            if (m_targets.empty())
+            {
+                return true;
+            }
+
+            // 패킷 청크 생성
+            if (!BuildFramePackets(frame))
+            {
+                m_packets.clear();
+
+                return false;
+            }
+
+            // 한 연결의 송신 실패가 다른 연결을 중단시키지 않도록 한다.
+            for (const auto id : m_targets)
+            {
+                if (!SendFrame(id, m_packets))
+                {
+                    DisconnectClient(id);
+
+                    continue;
+                }
+
+                if (frame.isIdr)
+                {
+                    MarkClientStreaming(id);
+                }
+            }
+
+            // 송신이 접수된 저장소는 IOCPNetwork가 계속 소유한다.
+            m_packets.clear();
+
+            return true;
+        }
+        catch (...)
+        {
+            // 인코더 출력 콜백으로 예외를 전파하지 않는다.
+            m_packets.clear();
+
+            return false;
+        }
+    }
+
     bool StreamingServer::ConsumeKeyFrameRequest() noexcept
     {
         // 동시에 들어온 여러 요청을 한 번의 IDR 요청으로 합친다.
         return m_keyFrameRequested.exchange(false);
+    }
+
+    void StreamingServer::SetKeyFrameRequestCallback(std::function<void()> callback)
+    {
+        // 서버 시작 전 Runtime의 제어 스레드 알림 함수를 등록한다.
+        m_keyFrameRequestCallback = std::move(callback);
     }
 
     std::size_t StreamingServer::GetClientCount() const
@@ -170,7 +237,7 @@ namespace HoloLink
 
         if (!SendStreamInfo(id))
         {
-            static_cast<void>(m_server.Disconnect(id));
+            DisconnectClient(id);
         }
     }
 
@@ -188,24 +255,49 @@ namespace HoloLink
 
     void StreamingServer::OnStreamReady(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet)
     {
-        // 현재 스트림의 준비 완료 응답은 연결마다 한 번만 허용한다.
+        // 현재 스트림의 준비 완료 응답을 확인하고 IDR 송신을 요청한다.
         const auto id = session.GetConnectionId();
+
         std::uint64_t epoch = 0;
 
-        if (Protocol::ReadStreamReady(packet.View().payload, epoch) && epoch == m_streamInfo.epoch)
+        if (!Protocol::ReadStreamReady(
+            packet.View().payload,
+            epoch) ||
+            epoch != m_streamInfo.epoch)
+        {
+            DisconnectClient(id);
+
+            return;
+        }
+
+        bool accepted = false;
+
         {
             std::lock_guard<std::mutex> lock(m_clientsMutex);
+
             const auto found = std::ranges::find(m_clients, id, &Client::id);
 
             if (found != m_clients.end() && found->state == ClientState::AwaitingReady)
             {
                 found->state = ClientState::AwaitingIdr;
-                m_keyFrameRequested.store(true);
-                return;
+
+                accepted = true;
             }
         }
 
-        static_cast<void>(m_server.Disconnect(id));
+        if (!accepted)
+        {
+            DisconnectClient(id);
+
+            return;
+        }
+
+        m_keyFrameRequested.store(true);
+
+        if (m_keyFrameRequestCallback)
+        {
+            m_keyFrameRequestCallback();
+        }
     }
 
     bool StreamingServer::SendStreamInfo(IOCPNetwork::ConnectionId id)
@@ -226,5 +318,132 @@ namespace HoloLink
         }
 
         return m_server.Send(id, std::move(packetResult.packet)) == IOCPNetwork::SendResult::Queued;
+    }
+
+    void StreamingServer::SelectFrameTargets(bool isIdr)
+    {
+        // 현재 프레임을 수신할 수 있는 연결 ID만 작업 공간에 복사한다.
+        m_targets.clear();
+
+        std::lock_guard<std::mutex> lock(m_clientsMutex);
+
+        for (const auto& client : m_clients)
+        {
+            if (client.state == ClientState::Streaming ||
+                (client.state == ClientState::AwaitingIdr && isIdr))
+            {
+                m_targets.push_back(client.id);
+            }
+        }
+    }
+
+    bool StreamingServer::BuildFramePackets(const Protocol::EncodedFrameView& frame)
+    {
+        // 압축 프레임을 분할하여 IOCPNetwork의 송신 저장소에 직접 기록한다.
+        m_packets.clear();
+
+        Protocol::FrameChunkLayout layout{};
+
+        // 첫 청크의 배치 정보에서 전체 청크 수를 얻는다.
+        if (!Protocol::TryGetFrameChunkLayout(
+            frame.data.size(),
+            0,
+            layout))
+        {
+            return false;
+        }
+
+        const std::uint32_t chunkCount = layout.chunkCount;
+
+        for (std::uint32_t index = 0; index < chunkCount; ++index)
+        {
+            if (index != 0 &&
+                !Protocol::TryGetFrameChunkLayout(
+                    frame.data.size(),
+                    index,
+                    layout))
+            {
+                return false;
+            }
+
+            const std::size_t payloadSize = Protocol::FrameChunkHeaderBytes + layout.dataBytes;
+
+            auto writerResult = m_server.CreatePacketWriter(Protocol::FrameChunkId, payloadSize);
+
+            if (!writerResult)
+            {
+                return false;
+            }
+
+            if (!Protocol::WriteFrameChunk(
+                writerResult.writer.GetWritablePayload(),
+                frame,
+                index))
+            {
+                return false;
+            }
+
+            auto packetResult = writerResult.writer.Finish(payloadSize);
+
+            if (!packetResult)
+            {
+                return false;
+            }
+
+            m_packets.push_back(std::move(packetResult.packet));
+        }
+
+        return true;
+    }
+
+    bool StreamingServer::SendFrame(IOCPNetwork::ConnectionId id, std::span<const IOCPNetwork::Packet> packets)
+    {
+        // 완성된 패킷 저장소를 공유하여 한 클라이언트에 순서대로 송신한다.
+        for (const auto& packet : packets)
+        {
+            // 패킷 전체를 복사하는 것이 아닌 원본 패킷의 참조를 증가
+            IOCPNetwork::Packet sendingPacket = packet;
+
+            const auto result = m_server.Send(id, std::move(sendingPacket));
+
+            if (result != IOCPNetwork::SendResult::Queued)
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    void StreamingServer::MarkClientStreaming(IOCPNetwork::ConnectionId id)
+    {
+        // 첫 IDR 프레임의 모든 청크가 송신 접수된 연결만 일반 송신으로 전환한다.
+        std::lock_guard<std::mutex> lock(m_clientsMutex);
+
+        const auto found = std::ranges::find(m_clients, id, &Client::id);
+
+        if (found != m_clients.end() && found->state == ClientState::AwaitingIdr)
+        {
+            found->state = ClientState::Streaming;
+        }
+    }
+
+    void StreamingServer::DisconnectClient(IOCPNetwork::ConnectionId id)
+    {
+        // 연결 해제 콜백을 기다리는 동안 추가 송신 대상에서 제외한다.
+        {
+            std::lock_guard<std::mutex> lock(m_clientsMutex);
+
+            const auto found = std::ranges::find(m_clients, id, &Client::id);
+
+            if (found == m_clients.end() || found->state == ClientState::Closing)
+            {
+                return;
+            }
+
+            found->state = ClientState::Closing;
+        }
+
+        static_cast<void>(m_server.Disconnect(id));
     }
 }
