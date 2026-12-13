@@ -35,6 +35,7 @@ namespace
 
 		return InvokeApi([&]() -> HRESULT
 			{
+				// PreviewSession 을 생성한 UI 스레드에서만 해당 객체의 API 호출 확인
 				const HRESULT result = preview->CheckAccess();
 
 				if (FAILED(result))
@@ -51,12 +52,13 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 1U;
+	return 2U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
 HoloLink_PreviewCreate(
 	HWND parent,
+	HANDLE changed,
 	std::int32_t width,
 	std::int32_t height,
 	HoloLinkPreviewHandle* preview,
@@ -80,7 +82,7 @@ HoloLink_PreviewCreate(
 
 	return InvokeApi([&]() -> HRESULT
 		{
-			if (!IsWindow(parent) || width <= 0 || height <= 0)
+			if (!changed || changed == INVALID_HANDLE_VALUE || !IsWindow(parent) || width <= 0 || height <= 0)
 			{
 				return E_INVALIDARG;
 			}
@@ -90,7 +92,7 @@ HoloLink_PreviewCreate(
 				return RPC_E_WRONG_THREAD;
 			}
 
-			auto session = std::make_unique<HoloLink::PreviewSession>();
+			auto session = std::make_unique<HoloLink::PreviewSession>(changed);
 
 			const HRESULT result = session->Create(
 				parent,
@@ -204,7 +206,7 @@ HoloLink_PreviewStopCapture(
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewPumpCapture(
+HoloLink_PreviewProcessCaptureEvent(
 	HoloLinkPreviewHandle preview,
 	HoloLinkCaptureState* state) noexcept
 {
@@ -218,7 +220,7 @@ HoloLink_PreviewPumpCapture(
 
 	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
 		{
-			*state = session.PumpCapture();
+			*state = session.ProcessCaptureEvent();
 			return S_OK;
 		});
 }

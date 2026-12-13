@@ -1,7 +1,7 @@
 #include "PreviewSession.h"
 
 #include <memory>  // for std::make_unique
-#include <mutex>   // for std::lock_guard, std::unique_lock
+#include <mutex>   // for std::lock_guard
 #include <new>     // for std::bad_alloc
 #include <utility> // for std::move
 
@@ -11,7 +11,7 @@ namespace HoloLink
 {
 	HRESULT PreviewSession::CheckAccess() const noexcept
 	{
-		// ImageView의 수명과 공개 호출을 생성한 UI 스레드에 한정한다.
+		// 미리보기 공개 API 호출을 생성한 UI 스레드에 한정한다.
 		return GetCurrentThreadId() == m_uiThreadId ? S_OK : RPC_E_WRONG_THREAD;
 	}
 
@@ -34,7 +34,9 @@ namespace HoloLink
             static_cast<LONG>(height)
         };
 
-        return m_viewer.Create(parent, bounds);
+        const HRESULT result = m_viewer.SetRenderErrorCallback(&PreviewSession::OnRenderError, this);
+
+        return FAILED(result) ? result : m_viewer.Create(parent, bounds);
     }
 
     HRESULT PreviewSession::Destroy() noexcept
@@ -48,9 +50,7 @@ namespace HoloLink
         return m_viewer.Destroy();
     }
 
-    HRESULT PreviewSession::Resize(
-        std::int32_t width,
-        std::int32_t height) noexcept
+    HRESULT PreviewSession::Resize(std::int32_t width, std::int32_t height) noexcept
     {
         // 최소화 시 전달될 수 있는 빈 영역은 허용한다.
         if (width < 0 || height < 0)
@@ -117,69 +117,89 @@ namespace HoloLink
         config.outputIndex = outputIndex;
         config.targetFps = targetFps;
 
-        auto run = std::make_unique<CaptureRun>();
-
         m_captureResult.store(S_OK);
-        m_lastSubmittedFrame = 0;
+        m_firstFrame = true;
+        m_fitPending.store(false);
+        m_run = std::make_unique<CaptureRun>();
+        m_phase.store(WorkerPhase::Initializing);
 
-        run->worker = std::jthread(
-            [this, current = run.get(), config]()
+        // 콜백이 첫 프레임부터 실행 객체를 참조할 수 있도록 먼저 소유한다.
+        try
+        {
+            // 무거운 초기화 작업은 별도의 제어 스레드에서 수행하도록 한다.
+            // UI 스레드가 멈춰 딜레이가 발생되는 것을 예방한다.
+            m_run->worker = std::jthread([this, config]()
             {
-                RunCapture(*current, config);
+                RunCapture(*m_run, config);
             });
-
-        m_run = std::move(run);
-        m_state = HoloLinkCaptureState::Starting;
+        }
+        catch (...)
+        {
+            m_phase.store(WorkerPhase::Finished);
+            m_run.reset();
+            throw;
+        }
 
         return S_OK;
     }
 
     void PreviewSession::StopCapture()
     {
-        if (!m_run)
+        RequestStop();
+    }
+
+    void PreviewSession::RequestStop() noexcept
+    {
+        // 콜백에서는 정지만 요청하고 실제 스레드 종료는 제어 스레드에 맡긴다.
+        auto& phase = m_phase;
+        auto current = phase.load();
+
+        while (current == WorkerPhase::Initializing || current == WorkerPhase::Capturing)
         {
-            return;
+            if (phase.compare_exchange_weak(current, WorkerPhase::Stopping))
+            {
+                phase.notify_one();
+                SetEvent(m_changed);
+                return;
+            }
         }
-
-        m_state = HoloLinkCaptureState::Stopping;
-
-        {
-            std::lock_guard<std::mutex> lock(m_run->mutex);
-            m_run->stopRequested = true;
-        }
-
-        m_run->changed.notify_one();
     }
 
     void PreviewSession::RunCapture(CaptureRun& run, CaptureConfig config)
     {
-        bool started = false;
-
+        // 시작 실패와 정상 정지 모두 같은 순서로 자원을 정리한다.
         try
         {
-            RenderEngineConfig engineConfig{};
-            engineConfig.initDebugLayer = false;
-            engineConfig.initD3D = true;
-            engineConfig.initD2D = false;
-            engineConfig.initFontManager = false;
+            HRESULT result = InitializeCapture(run, config);
 
-            // 엔진 초기화, 캡쳐 초기화, 캡쳐 스레드 시작
-            if (!run.engine.SetImmediateContextGateEnabled(true) ||
-                !run.engine.Initialize(engineConfig))
+            if (SUCCEEDED(result) && m_phase.load() == WorkerPhase::Initializing)
             {
-                RecordCaptureError(E_FAIL);
+                result = RegisterCapturePool(run);
             }
-            else if (!run.capture.Initialize(run.engine, config))
+
+            if (FAILED(result))
             {
-                RecordCaptureError(run.capture.GetLastCaptureError());
+                RecordCaptureError(result);
             }
-            else if (!run.capture.StartThread())
+            else if (m_phase.load() == WorkerPhase::Initializing)
             {
-                RecordCaptureError(run.capture.GetLastCaptureError());
-            }
-            else
-            {
-                started = true;
+                if (!run.capture.StartThread())
+                {
+                    RecordCaptureError(run.capture.GetLastCaptureError());
+                }
+                else
+                {
+                    auto expected = WorkerPhase::Initializing;
+
+                    if (m_phase.compare_exchange_strong(expected, WorkerPhase::Capturing))
+                    {
+                        SetEvent(m_changed);
+                        
+                        // 제어 스레드 대기 상태 전환.
+                        // WorkerPhase::AwaitingViewerDestroy 상태에서 깨어난다.
+                        m_phase.wait(WorkerPhase::Capturing);
+                    }
+                }
             }
         }
         catch (const std::bad_alloc&)
@@ -191,51 +211,42 @@ namespace HoloLink
             RecordCaptureError(E_FAIL);
         }
 
-        if (started)
-        {
-            run.phase.store(WorkerPhase::Capturing);
-
-            {
-                // 종료 이벤트가 수신 될 때까지 스레드 대기
-                std::unique_lock<std::mutex> lock(run.mutex);
-
-                run.changed.wait(lock, [&run]()
-                    {
-                        return run.stopRequested;
-                    });
-            }
-
-            // 캡쳐 스레드 중지
-            run.capture.StopThread();
-
-            if (run.capture.IsFaulted())
-            {
-                RecordCaptureError(run.capture.GetLastCaptureError());
-            }
-
-            run.phase.store(WorkerPhase::Stopped);
-
-            // 소비자가 작업을 마무리 할 때까지 대기
-            {
-                std::unique_lock<std::mutex> lock(run.mutex);
-
-                // 
-                run.changed.wait(lock, [&run]()
-                    {
-                        return run.consumersReleased;
-                    });
-            }
-        }
-
-        run.capture.Shutdown();
-        run.engine.Shutdown();
-
-        run.phase.store(WorkerPhase::Finished);
+        ShutdownCapture(run);
+        m_phase.store(WorkerPhase::Finished);
+        SetEvent(m_changed);
     }
 
-    HRESULT PreviewSession::RegisterCapturePool()
+    HRESULT PreviewSession::InitializeCapture(CaptureRun& run, const CaptureConfig& config)
     {
-        const std::uint32_t count = m_run->capture.GetFramePoolCount();
+        // 캡처 장치와 공유 텍스처를 먼저 준비한다.
+        RenderEngineConfig engineConfig{};
+        engineConfig.initDebugLayer = false;
+        engineConfig.initD3D = true;
+        engineConfig.initD2D = false;
+        engineConfig.initFontManager = false;
+
+        if (!run.engine.SetImmediateContextGateEnabled(true) ||
+            !run.engine.Initialize(engineConfig))
+        {
+            return E_FAIL;
+        }
+
+        if (!run.capture.Initialize(run.engine, config))
+        {
+            const HRESULT result = run.capture.GetLastCaptureError();
+
+            return FAILED(result) ? result : E_FAIL;
+        }
+
+        run.capture.SetFrameCaptureCallback(&PreviewSession::OnFrameCaptured, this);
+        run.capture.SetCaptureEventCallback(&PreviewSession::OnCaptureError, this);
+
+        return S_OK;
+    }
+
+    HRESULT PreviewSession::RegisterCapturePool(CaptureRun& run)
+    {
+        const std::uint32_t count = run.capture.GetFramePoolCount();
 
         if (count == 0)
         {
@@ -244,12 +255,12 @@ namespace HoloLink
 
         std::vector<D3D11ImageView::TexturePoolSlot> slots(count);
 
-        // 캡쳐의 공유 핸들을 획득
+        // 캡처의 공유 핸들을 획득
         for (std::uint32_t index = 0; index < count; ++index)
         {
             auto& slot = slots[index];
 
-            slot.m_sharedHandle = m_run->capture.GetFramePoolSharedHandle(index);
+            slot.m_sharedHandle = run.capture.GetFramePoolSharedHandle(index);
 
             if (slot.m_sharedHandle == nullptr)
             {
@@ -266,7 +277,7 @@ namespace HoloLink
             m_pendingFrames.resize(count);
         }
 
-        // 이미지 뷰어 공유 풀에 캡쳐풀 핸들 등록
+        // 이미지 뷰어 공유 풀에 캡처풀 핸들 등록
         return m_viewer.RegisterTexturePool(
             slots,
             &PreviewSession::OnFrameReturned,
@@ -274,12 +285,52 @@ namespace HoloLink
             m_viewerPoolGeneration);
     }
 
+    void PreviewSession::OnFrameCaptured(void* userData) noexcept
+    {
+        auto& self = *static_cast<PreviewSession*>(userData);
+        const auto phase = self.m_phase.load();
+
+        // StartThread가 반환되기 전에 첫 프레임이 발행될 수 있다.
+        if (phase != WorkerPhase::Initializing && phase != WorkerPhase::Capturing)
+        {
+            return;
+        }
+
+        try
+        {
+            const HRESULT result = self.SubmitLatestFrame();
+
+            if (FAILED(result))
+            {
+                self.RecordCaptureError(result);
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            self.RecordCaptureError(E_OUTOFMEMORY);
+        }
+        catch (...)
+        {
+            self.RecordCaptureError(E_FAIL);
+        }
+    }
+
+    void PreviewSession::OnCaptureError(CaptureEventCode, HRESULT result, void* userData) noexcept
+    {
+        static_cast<PreviewSession*>(userData)->RecordCaptureError(result);
+    }
+
+    void PreviewSession::OnRenderError(void* userData, HRESULT result) noexcept
+    {
+        static_cast<PreviewSession*>(userData)->RecordCaptureError(result);
+    }
+
     HRESULT PreviewSession::SubmitLatestFrame()
     {
-        // 최신 캡쳐 프레임을 이미지 뷰어로 전달
+        // 최신 캡처 프레임을 이미지 뷰어로 전달
         FrameLease lease = m_run->capture.AcquireLatestFrame();
 
-        if (!lease || lease.GetFrameId() <= m_lastSubmittedFrame)
+        if (!lease)
         {
             return S_OK;
         }
@@ -299,10 +350,15 @@ namespace HoloLink
         {
             std::lock_guard<std::mutex> lock(m_framesMutex);
 
+            // 캡쳐된 프레임 정보를 저장해두었다가
+            // OnFrameReturned 에서 받은 프레임 정보와 매칭되는지 확인 후 정리한다.
+            // 정상적인 프레임 정보를 반환 받는지 확인 하기 위해 PreviewSession 이 소유한다.
             auto& pending = m_pendingFrames[frame.m_slotIndex];
 
             if (pending.lease)
             {
+                // 인코더에서 가져가고 이미지 뷰어에서도 동일한 프레임을 가져갈 수 있다.
+                // 그러므로 이미 pending 에 등록된 경우는 중복 저장되지 않도록 한다.
                 return S_OK;
             }
 
@@ -312,6 +368,7 @@ namespace HoloLink
         }
 
         // 실제 텍스처를 넘기지는 않고 인덱스 정보만 넘긴다.
+        // Shared Texture 는 이미 사전에 Register 되어 있다.
         const HRESULT result = m_viewer.SubmitTextureFrame(frame);
 
         if (FAILED(result))
@@ -325,12 +382,11 @@ namespace HoloLink
             return result;
         }
 
-        const bool firstFrame = m_lastSubmittedFrame == 0;
-        m_lastSubmittedFrame = frame.m_sequence;
-
-        if (firstFrame)
+        if (m_firstFrame)
         {
-            return m_viewer.FitImage();
+            m_firstFrame = false;
+            m_fitPending.store(true);
+            SetEvent(m_changed);
         }
 
         return S_OK;
@@ -351,6 +407,7 @@ namespace HoloLink
 
         auto& pending = self.m_pendingFrames[info.m_frame.m_slotIndex];
 
+        // 반환받은 프레임이 이전에 기록해둔 정보와 일치하는지 확인
         if (!pending.lease ||
             pending.id.m_poolGeneration != info.m_frame.m_poolGeneration ||
             pending.id.m_sequence != info.m_frame.m_sequence)
@@ -366,11 +423,27 @@ namespace HoloLink
             return;
         }
 
+        // 일치하는 경우 해당 프레임 사용이 완료되었으므로 슬롯 초기화
         pending.lease.Reset();
         pending.id = {};
     }
 
-    bool PreviewSession::ReleaseCapturePool()
+    void PreviewSession::ShutdownCapture(CaptureRun& run)
+    {
+        // 생산자를 정지한 뒤 소비자의 반환이 끝나야 캡처 풀을 파괴할 수 있다.
+        run.capture.StopThread();
+
+        if (run.capture.IsFaulted())
+        {
+            RecordCaptureError(run.capture.GetLastCaptureError());
+        }
+
+        UnregisterCapturePool();
+        run.capture.Shutdown();
+        run.engine.Shutdown();
+    }
+
+    void PreviewSession::UnregisterCapturePool()
     {
         if (m_viewerPoolGeneration != 0)
         {
@@ -378,123 +451,77 @@ namespace HoloLink
 
             if (FAILED(result))
             {
+                // 해제 실패 시 UI가 렌더 스레드를 종료하기 전까지 사용권을 유지한다.
                 RecordCaptureError(result);
-
-                const HRESULT destroyResult = m_viewer.Destroy();
-
-                if (FAILED(destroyResult))
-                {
-                    RecordCaptureError(destroyResult);
-                    return false;
-                }
+                m_phase.store(WorkerPhase::AwaitingViewerDestroy);
+                SetEvent(m_changed);
+                m_phase.wait(WorkerPhase::AwaitingViewerDestroy);
             }
 
             m_viewerPoolGeneration = 0;
         }
 
-        {
-            std::lock_guard<std::mutex> lock(m_framesMutex);
-            m_pendingFrames.clear();
-        }
-
-        return true;
+        std::lock_guard<std::mutex> lock(m_framesMutex);
+        m_pendingFrames.clear();
     }
 
-    HoloLinkCaptureState PreviewSession::PumpCapture()
+    HoloLinkCaptureState PreviewSession::ProcessCaptureEvent()
     {
-        if (!m_run)
+        // 알림이 합쳐져도 UI는 현재 상태만 읽는다. 영상 자체는 캡처 스레드가 전달한다.
+        switch (m_phase.load())
         {
-            return m_state;
-        }
+        case WorkerPhase::Initializing:
+            return HoloLinkCaptureState::Starting;
 
-        if (FAILED(m_captureResult.load()))
-        {
-            StopCapture();
-        }
-
-        WorkerPhase phase = m_run->phase.load();
-
-        if (phase == WorkerPhase::Capturing &&
-            m_state != HoloLinkCaptureState::Stopping)
-        {
-            try
+        case WorkerPhase::Capturing:
+            if (m_fitPending.exchange(false))
             {
-                HRESULT result = S_OK;
-
-                if (m_run->capture.IsFaulted())
-                {
-                    result = m_run->capture.GetLastCaptureError();
-
-                    if (SUCCEEDED(result))
-                    {
-                        result = E_FAIL;
-                    }
-                }
-                else
-                {
-                    if (m_viewerPoolGeneration == 0)
-                    {
-                        result = RegisterCapturePool();
-                    }
-
-                    if (SUCCEEDED(result))
-                    {
-                        m_state = HoloLinkCaptureState::Running;
-                        result = SubmitLatestFrame();
-                    }
-
-                    if (SUCCEEDED(result))
-                    {
-                        result = m_viewer.GetLastResult();
-                    }
-                }
+                const HRESULT result = Fit();
 
                 if (FAILED(result))
                 {
                     RecordCaptureError(result);
-                    StopCapture();
+
+                    return HoloLinkCaptureState::Stopping;
                 }
             }
-            catch (const std::bad_alloc&)
+
+            return HoloLinkCaptureState::Running;
+
+        case WorkerPhase::AwaitingViewerDestroy:
+        {
+            const HRESULT result = m_viewer.Destroy();
+
+            if (FAILED(result))
             {
-                RecordCaptureError(E_OUTOFMEMORY);
-                StopCapture();
+                RecordCaptureError(result);
+                SetEvent(m_changed);
+
+                return HoloLinkCaptureState::Stopping;
             }
-            catch (...)
-            {
-                RecordCaptureError(E_FAIL);
-                StopCapture();
-            }
+
+            m_phase.store(WorkerPhase::Stopping);
+            m_phase.notify_one();
+
+            return HoloLinkCaptureState::Stopping;
         }
 
-        phase = m_run->phase.load();
+        case WorkerPhase::Stopping:
+            return HoloLinkCaptureState::Stopping;
 
-        if (phase == WorkerPhase::Stopped)
-        {
-            if (!ReleaseCapturePool())
+        case WorkerPhase::Finished:
+            if (m_run)
             {
-                return m_state;
+                m_run->worker.join();
+                m_run.reset();
             }
 
-            {
-                std::lock_guard<std::mutex> lock(m_run->mutex);
-                m_run->consumersReleased = true;
-            }
-
-            m_run->changed.notify_one();
-        }
-
-        if (m_run->phase.load() == WorkerPhase::Finished)
-        {
-            m_run->worker.join();
-            m_run.reset();
-
-            m_state = FAILED(m_captureResult.load())
+            return FAILED(m_captureResult.load())
                 ? HoloLinkCaptureState::Faulted
                 : HoloLinkCaptureState::Idle;
         }
 
-        return m_state;
+        return HoloLinkCaptureState::Faulted;
     }
 
     void PreviewSession::RecordCaptureError(HRESULT result) noexcept
@@ -505,6 +532,10 @@ namespace HoloLink
         }
 
         HRESULT expected = S_OK;
-        m_captureResult.compare_exchange_strong(expected, result);
+        if (m_captureResult.compare_exchange_strong(expected, result))
+        {
+            RequestStop();
+            SetEvent(m_changed);
+        }
     }
 }

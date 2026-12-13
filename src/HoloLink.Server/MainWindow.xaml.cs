@@ -12,7 +12,6 @@ public partial class MainWindow : Window
 {
     private readonly ServerMainViewModel _viewModel;
     private NativeVideoHost? _videoHost;
-    private Task? _stopTask;
     private bool _isClosing;
     private bool _closeCompleted;
 
@@ -44,6 +43,7 @@ public partial class MainWindow : Window
         try
         {
             // 실제 HWND 생성은 호스트가 WPF 화면에 연결될 때 수행된다.
+            // 이 시점에 NativeVideoHost::BuildWindowCore 가 호출된다.
             VideoContainer.Child = host;
         }
         catch (Exception error)
@@ -113,25 +113,13 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("영상 호스트가 준비되지 않았습니다.");
         }
 
-        if (_stopTask is { IsCompleted: false })
-        {
-            throw new InvalidOperationException("이전 캡처의 정리가 진행 중입니다.");
-        }
-
         // 현재는 기본 출력의 60FPS 캡처로 고정한다.
         _videoHost.StartCapture(outputIndex: 0, targetFps: 60);
     }
 
     private Task StopCaptureAsync()
     {
-        // 버튼과 창 종료가 같은 정지 작업을 함께 기다리도록 한다.
-        if (_stopTask is { IsCompleted: false })
-        {
-            return _stopTask;
-        }
-
-        _stopTask = _videoHost?.StopCaptureAsync() ?? Task.CompletedTask;
-        return _stopTask;
+        return _videoHost?.StopCaptureAsync() ?? Task.CompletedTask;
     }
 
     private void ReleaseVideoHost()

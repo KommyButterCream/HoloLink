@@ -43,11 +43,13 @@ extern "C"
 	HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 		HoloLink_GetAbiVersion() noexcept;
 
+	// changed는 호출자가 Destroy 완료까지 유지하는 자동 리셋 이벤트다.
 	// 부모 HWND의 UI 스레드에서 생성한다. 크기는 1 이상의 물리 픽셀이다.
 	// 성공 시 preview는 소유 핸들, window는 빌린 자식 HWND이며 실패 시 둘 다 nullptr이다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_PreviewCreate(
 			HWND parent,
+			HANDLE changed,
 			std::int32_t width,
 			std::int32_t height,
 			HoloLinkPreviewHandle* preview,
@@ -73,7 +75,7 @@ extern "C"
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_PreviewGetLastResult(HoloLinkPreviewHandle preview, HRESULT* result) noexcept;
 
-	// 초기화 요청을 접수한다. 완료 상태는 PumpCapture로 확인한다.
+	// 초기화 요청을 접수한다. 완료 상태는 상태 변경 이벤트로 확인한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_PreviewStartCapture(
 			HoloLinkPreviewHandle preview,
@@ -84,8 +86,8 @@ extern "C"
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_PreviewStopCapture(HoloLinkPreviewHandle preview) noexcept;
 
-	// UI 스레드에서 주기적으로 호출해 표시와 종료 절차를 진행한다.
+	// 자동 리셋 이벤트가 신호되면 UI 스레드에서 최신 상태를 반영한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewPumpCapture(HoloLinkPreviewHandle preview, HoloLinkCaptureState* state) noexcept;
+		HoloLink_PreviewProcessCaptureEvent(HoloLinkPreviewHandle preview, HoloLinkCaptureState* state) noexcept;
 
 }

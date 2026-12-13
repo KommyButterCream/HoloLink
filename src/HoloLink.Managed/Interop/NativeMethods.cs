@@ -16,6 +16,7 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int PreviewCreate(
         nint parent,
+        Microsoft.Win32.SafeHandles.SafeWaitHandle changed,
         int width,
         int height,
         out nint preview,
@@ -48,7 +49,7 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int PreviewStopCapture(nint preview);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewPumpCapture")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewProcessCaptureEvent")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewPumpCapture(nint preview, out PreviewCaptureState state);
+    internal static partial int PreviewProcessCaptureEvent(nint preview, out PreviewCaptureState state);
 }

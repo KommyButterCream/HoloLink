@@ -17,6 +17,10 @@ public sealed class NativePreviewSession : IDisposable
 {
     private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
 
+    private readonly AutoResetEvent _changed = new(false);
+    private readonly RegisteredWaitHandle _registration;
+    public event EventHandler? CaptureEvent;
+
     private nint _handle;
     private nint _window;
 
@@ -24,14 +28,24 @@ public sealed class NativePreviewSession : IDisposable
     {
         RuntimeCompatibility.EnsureCompatible();
 
-        int result = NativeMethods.PreviewCreate(
-            parent,
-            width,
-            height,
-            out _handle,
-            out _window);
+        // 대기 스레드는 UI에 알림만 전달하고 세션 API를 호출하지 않는다.
+        try
+        {
+            _registration = ThreadPool.RegisterWaitForSingleObject(
+                _changed, (_, _) => CaptureEvent?.Invoke(this, EventArgs.Empty),
+                null, Timeout.Infinite, false);
 
-        ThrowIfFailed(result, "미리보기 생성");
+            int result = NativeMethods.PreviewCreate(
+                parent, _changed.SafeWaitHandle, width, height, out _handle, out _window);
+
+            ThrowIfFailed(result, "미리보기 생성");
+        }
+        catch
+        {
+            _registration?.Unregister(null);
+            _changed.Dispose();
+            throw;
+        }
     }
 
     // 빌린 HWND 이며 호출자가 직접 DestroyWindow를 호출하면 안된다.
@@ -91,6 +105,8 @@ public sealed class NativePreviewSession : IDisposable
 
         ThrowIfFailed(result, "미리보기 해제");
 
+        _registration.Unregister(null);
+        _changed.Dispose();
         _handle = 0;
         _window = 0;
     }
@@ -116,11 +132,11 @@ public sealed class NativePreviewSession : IDisposable
         ThrowIfFailed(result, "캡처 정지 요청");
     }
 
-    public PreviewCaptureState PumpCapture()
+    public PreviewCaptureState ProcessCaptureEvent()
     {
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.PreviewPumpCapture(
+        int result = NativeMethods.PreviewProcessCaptureEvent(
             _handle,
             out PreviewCaptureState state);
 

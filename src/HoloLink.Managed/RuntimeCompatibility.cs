@@ -4,7 +4,7 @@ namespace HoloLink.Managed;
 
 public static class RuntimeCompatibility
 {
-    public const uint SupportedAbiVersion = 1U;
+    public const uint SupportedAbiVersion = 2U;
 
     public static void EnsureCompatible()
     {

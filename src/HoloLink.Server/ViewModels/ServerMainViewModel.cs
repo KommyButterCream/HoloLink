@@ -18,6 +18,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     {
         _startCapture = startCapture ?? throw new ArgumentNullException(nameof(startCapture));
         _stopCaptureAsync = stopCaptureAsync ?? throw new ArgumentNullException(nameof(stopCaptureAsync));
+
         ToggleCaptureCommand = new AsyncCommand(
             ToggleCaptureAsync,
             CanToggleCapture,

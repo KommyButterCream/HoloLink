@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using HoloLink.Managed;
-using System.Windows.Threading;
+
 
 namespace HoloLink.Presentation;
 
@@ -9,78 +9,65 @@ public sealed class NativeVideoHost : HwndHost
 {
     private NativePreviewSession? _preview;
 
-    private readonly DispatcherTimer _captureTimer;
+    private TaskCompletionSource? _stopCompletion;
 
     public PreviewCaptureState CaptureState { get; private set; } = PreviewCaptureState.Idle;
 
     public event EventHandler? CaptureStateChanged;
 
-    public NativeVideoHost()
-    {
-        _captureTimer = new DispatcherTimer(
-            DispatcherPriority.Background,
-            Dispatcher)
-        {
-            Interval = TimeSpan.FromMilliseconds(16)
-        };
-
-        _captureTimer.Tick += OnCaptureTick;
-    }
-
     public void StartCapture(uint outputIndex = 0, uint targetFps = 60)
     {
         VerifyAccess();
-
         GetPreview().StartCapture(outputIndex, targetFps);
-
-        _captureTimer.Start();
         SetCaptureState(PreviewCaptureState.Starting);
     }
 
-    public async Task StopCaptureAsync()
+    public Task StopCaptureAsync()
     {
         VerifyAccess();
 
-        if (_preview is null)
+        if (_stopCompletion is not null)
         {
-            return;
+            return _stopCompletion.Task;
+        }
+
+        if (_preview is null || CaptureState is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
+        {
+            return Task.CompletedTask;
         }
 
         _preview.StopCapture();
 
-        while (_preview is not null)
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _stopCompletion = completion;
+
+        SetCaptureState(PreviewCaptureState.Stopping);
+
+        return completion.Task;
+    }
+
+    private void OnCaptureEvent(object? sender, EventArgs e)
+    {
+        // WPF UI 스레드의 Dispatcher 에게 람다식을 큐에 등록하여 처리를 맡긴다.
+        // ProcessCaptureEvent 는 UI 스레드에서 처리되도록 제한 되어 있다.
+        _ = Dispatcher.InvokeAsync(() =>
         {
-            PreviewCaptureState state = _preview.PumpCapture();
-            if (state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
+            // 이미 해제되거나 교체된 세션의 알림은 무시한다.
+            if (_preview is null || !ReferenceEquals(sender, _preview))
             {
-                // 이벤트에서 새 실행을 시작해도 새 타이머를 끄지 않는다.
-                _captureTimer.Stop();
-                SetCaptureState(state);
                 return;
             }
 
+            var state = _preview.ProcessCaptureEvent();
+
+            if (state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
+            {
+                _stopCompletion?.TrySetResult();
+                _stopCompletion = null;
+            }
+
             SetCaptureState(state);
-
-            // UI 메시지 처리를 계속 허용하면서 종료 단계를 진행한다.
-            await Task.Delay(16);
-        }
-    }
-
-    private void OnCaptureTick(object? sender, EventArgs e)
-    {
-        if (_preview is null)
-        {
-            _captureTimer.Stop();
-            return;
-        }
-
-        PreviewCaptureState state = _preview.PumpCapture();
-        if (state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
-        {
-            _captureTimer.Stop();
-        }
-
-        SetCaptureState(state);
+        });
     }
 
     private void SetCaptureState(PreviewCaptureState state)
@@ -96,6 +83,7 @@ public sealed class NativeVideoHost : HwndHost
 
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
+        // 컨트롤이 Native HWND에 연결될 때 WPF 에서 호출.
         // HWND 생성과 Runtime 객체 생성은 WPF UI 스레드에서 수행
         VerifyAccess();
 
@@ -112,6 +100,12 @@ public sealed class NativeVideoHost : HwndHost
                 hwndParent.Handle,
                 1,
                 1);
+
+            // PreviewSession 에서 변경 사항에 대한 알림을 수신하여 처리하는 이벤트 핸들러 등록
+            _preview.CaptureEvent += OnCaptureEvent;
+
+            // UI 스레드에서 등록 직후의 현재 상태를 한 번 직접 확인
+            OnCaptureEvent(_preview, EventArgs.Empty);
 
             return new HandleRef(this, _preview.WindowHandle);
         }
@@ -164,14 +158,13 @@ public sealed class NativeVideoHost : HwndHost
     {
         if (_preview is null)
         {
-            _captureTimer.Stop();
             return;
         }
 
-        // 정지 완료 전 해제는 실패하며 이 경우 타이머와 객체를 유지한다.
+        // 정지 완료 전 해제는 실패하며 이 경우 상태 알림 구독을 유지한다.
         _preview.Dispose();
 
-        _captureTimer.Stop();
+        _preview.CaptureEvent -= OnCaptureEvent;
         _preview = null;
     }
 }

@@ -7,7 +7,6 @@
 #include "D3D11ImageView/D3D11ImageView/ImageView.h"
 
 #include <atomic>             // for std::atomic
-#include <condition_variable> // for std::condition_variable
 #include <cstdint>            // for std::int32_t, std::uint32_t, std::uint64_t
 #include <memory>             // for std::unique_ptr
 #include <mutex>              // for std::mutex
@@ -22,7 +21,7 @@ namespace HoloLink
         // 생성 / 소멸
         // =====================================================================
 
-        PreviewSession() = default;
+        explicit PreviewSession(HANDLE changed) : m_changed(changed) {}
         ~PreviewSession() noexcept = default;
 
         PreviewSession(const PreviewSession&) = delete;
@@ -54,7 +53,8 @@ namespace HoloLink
 
         void StopCapture();
 
-        [[nodiscard]] HoloLinkCaptureState PumpCapture();
+        // C#에서 이벤트를 수신하면 ProcessCaptureEvent 를 호출하여 처리한다.
+        [[nodiscard]] HoloLinkCaptureState ProcessCaptureEvent();
 
     private:
         // =====================================================================
@@ -65,7 +65,8 @@ namespace HoloLink
         {
             Initializing,
             Capturing,
-            Stopped,
+            Stopping,
+            AwaitingViewerDestroy,
             Finished
         };
 
@@ -75,12 +76,6 @@ namespace HoloLink
             D3D11RenderEngine engine;
             D3D11DuplicateEngine capture;
 
-            std::atomic<WorkerPhase> phase = WorkerPhase::Initializing;
-
-            std::mutex mutex;
-            std::condition_variable changed;
-            bool stopRequested = false;
-            bool consumersReleased = false;
 
             // 정상 종료 완료를 확인한 뒤에만 CaptureRun을 삭제한다.
             std::jthread worker;
@@ -97,14 +92,20 @@ namespace HoloLink
         // =====================================================================
 
         void RunCapture(CaptureRun& run, CaptureConfig config);
+        [[nodiscard]] HRESULT InitializeCapture(CaptureRun& run, const CaptureConfig& config);
+        [[nodiscard]] HRESULT RegisterCapturePool(CaptureRun& run);
+        void ShutdownCapture(CaptureRun& run);
+        void UnregisterCapturePool();
 
         // =====================================================================
-        // UI 스레드 표시 처리
+        // 캡처 스레드 프레임 전달
         // =====================================================================
 
-        [[nodiscard]] HRESULT RegisterCapturePool();
+        static void OnFrameCaptured(void* userData) noexcept;
+        static void OnCaptureError(CaptureEventCode, HRESULT result, void* userData) noexcept;
+        static void OnRenderError(void* userData, HRESULT result) noexcept;
         [[nodiscard]] HRESULT SubmitLatestFrame();
-        [[nodiscard]] bool ReleaseCapturePool();
+        void RequestStop() noexcept;
 
         // =====================================================================
         // 렌더 콜백 / 오류
@@ -123,15 +124,19 @@ namespace HoloLink
         D3D11ImageView::ImageView m_viewer;
 
         std::unique_ptr<CaptureRun> m_run;
-        HoloLinkCaptureState m_state = HoloLinkCaptureState::Idle;
+
+        // C# 이 처리해야 할 일이 생기면 SetEvent() 호출
+        const HANDLE m_changed;
+        std::atomic<WorkerPhase> m_phase = WorkerPhase::Finished;
+        std::atomic<bool> m_fitPending = false;
 
         std::uint64_t m_viewerPoolGeneration = 0;
-        std::uint64_t m_lastSubmittedFrame = 0;
+        bool m_firstFrame = true;
 
         // 첫 실패를 보존하며 제어·렌더 스레드에서도 기록할 수 있다.
         std::atomic<HRESULT> m_captureResult = S_OK;
 
-        // UI 제출과 렌더 반환 콜백이 함께 접근한다.
+        // 캡처 제출과 렌더 반환 콜백이 함께 접근한다.
         std::mutex m_framesMutex;
         std::vector<PendingFrame> m_pendingFrames;
     };
