@@ -1,0 +1,118 @@
+#pragma once
+
+#include "StreamProtocol.h"
+
+#include "IOCPNetwork/IOCPNetwork/ConnectionId.h"
+#include "IOCPNetwork/IOCPNetwork/IOCPServer.h"
+#include "IOCPNetwork/IOCPNetwork/NetworkOptions.h"
+#include "IOCPNetwork/IOCPNetwork/NetworkTypes.h"
+#include "IOCPNetwork/IOCPNetwork/Packet.h"
+
+#include <atomic>  // for std::atomic
+#include <cstddef> // for std::size_t
+#include <cstdint> // for std::uint8_t
+#include <mutex>   // for std::mutex
+#include <span>    // for std::span
+#include <vector>  // for std::vector
+
+namespace HoloLink
+{
+    class StreamingServer final
+    {
+    public:
+        // =====================================================================
+        // 생성 / 소멸
+        // =====================================================================
+
+        StreamingServer();
+        ~StreamingServer() noexcept;
+
+        StreamingServer(const StreamingServer&) = delete;
+        StreamingServer& operator=(const StreamingServer&) = delete;
+        StreamingServer(StreamingServer&&) = delete;
+        StreamingServer& operator=(StreamingServer&&) = delete;
+
+        // =====================================================================
+        // 서버 시작 / 종료
+        // =====================================================================
+
+        // 제어 스레드에서 시작하고 실행 중에는 스트림 정보를 변경하지 않는다.
+        [[nodiscard]] IOCPNetwork::StartResult Start(
+            const IOCPNetwork::ServerOptions& options,
+            const Protocol::StreamInfo& streamInfo);
+
+        // 마지막 브로드캐스트 호출이 끝난 후 제어 스레드에서 종료한다.
+        [[nodiscard]] IOCPNetwork::StopResult Stop() noexcept;
+
+        // =====================================================================
+        // 영상 송신 / 연결 상태
+        // =====================================================================
+
+        // 인코더 완료 스레드에서 순차 호출하며 압축 데이터는 호출 동안만 참조한다.
+        [[nodiscard]] bool BroadcastFrame(const Protocol::EncodedFrameView& frame) noexcept;
+        [[nodiscard]] bool ConsumeKeyFrameRequest() noexcept;
+        [[nodiscard]] std::size_t GetClientCount() const;
+
+    private:
+        // =====================================================================
+        // 클라이언트 상태
+        // =====================================================================
+
+        enum class ClientState : std::uint8_t
+        {
+            AwaitingReady,
+            AwaitingIdr,
+            Streaming
+        };
+
+        struct Client
+        {
+            IOCPNetwork::ConnectionId id{};
+            ClientState state = ClientState::AwaitingReady;
+        };
+
+        // =====================================================================
+        // 연결 및 패킷 수신 콜백
+        // =====================================================================
+
+        void OnConnected(IOCPNetwork::ClientSession& session);
+        void OnDisconnected(IOCPNetwork::ClientSession& session, IOCPNetwork::DisconnectInfo info);
+        void OnStreamReady(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet);
+
+        // =====================================================================
+        // 스트림 정보 및 영상 프레임 송신
+        // =====================================================================
+
+        [[nodiscard]] bool SendStreamInfo(IOCPNetwork::ConnectionId id);
+        void SelectFrameTargets(bool isIdr);
+        [[nodiscard]] bool BuildFramePackets(const Protocol::EncodedFrameView& frame);
+        [[nodiscard]] bool SendFrame(IOCPNetwork::ConnectionId id, std::span<const IOCPNetwork::Packet> packets);
+
+        void MarkClientStreaming(IOCPNetwork::ConnectionId id);
+
+    private:
+        // =====================================================================
+        // 스트림 설정 / 클라이언트 관리
+        // =====================================================================
+
+        Protocol::StreamInfo m_streamInfo{};
+
+        // IOCP 연결 콜백과 인코더 완료 스레드가 공유한다.
+        mutable std::mutex m_clientsMutex;
+        std::vector<Client> m_clients;
+
+        // 여러 클라이언트의 IDR 요청을 하나로 합친다.
+        std::atomic<bool> m_keyFrameRequested = false;
+
+        // =====================================================================
+        // 브로드캐스트 작업 공간 / 네트워크 엔진
+        // =====================================================================
+
+        // 인코더 완료 스레드에서 배열 용량을 재사용한다.
+        std::vector<IOCPNetwork::ConnectionId> m_targets;
+        std::vector<IOCPNetwork::Packet> m_packets;
+
+        // 콜백이 참조하는 멤버보다 먼저 파괴되도록 마지막에 선언한다.
+        IOCPNetwork::IOCPServer m_server;
+    };
+}

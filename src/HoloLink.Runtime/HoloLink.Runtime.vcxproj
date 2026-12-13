@@ -151,6 +151,10 @@
     <ClInclude Include="HoloLinkRuntimeApi.h" />
     <ClCompile Include="HoloLinkRuntimeApi.cpp" />
     <ClInclude Include="PreviewSession.h" />
+    <ClInclude Include="StreamProtocol.h" />
+    <ClInclude Include="StreamingServer.h" />
+    <ClCompile Include="StreamingServer.cpp" />
+    <ClCompile Include="StreamProtocol.cpp" />
   </ItemGroup>
   <Import Project="..\..\build\HoloLink.NativeModules.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
