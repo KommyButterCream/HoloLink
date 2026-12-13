@@ -1,11 +1,20 @@
 #include "PreviewSession.h"
 
+#include <d3d11_1.h>   // for ID3D11Device1
+#include <dxgi.h>      // for IDXGIDevice, IDXGIAdapter, DXGI_ADAPTER_DESC
+#include <wrl/client.h> // for Microsoft::WRL::ComPtr
+
+#include <cstdint> // for std::int32_t, std::uint32_t
 #include <memory>  // for std::make_unique
-#include <mutex>   // for std::lock_guard
+#include <mutex>   // for std::lock_guard, std::mutex
 #include <new>     // for std::bad_alloc
 #include <utility> // for std::move
+#include <vector>  // for std::vector
 
 #pragma comment(lib, "User32.lib")
+
+// 캡처와 인코더가 동일한 Keyed Mutex 키를 사용해야 한다.
+static_assert(FRAME_POOL_MUTEX_KEY == NVENC_SHARED_INPUT_MUTEX_KEY);
 
 namespace HoloLink
 {
@@ -174,6 +183,11 @@ namespace HoloLink
 
             if (SUCCEEDED(result) && m_phase.load() == WorkerPhase::Initializing)
             {
+                result = InitializeEncoder(run, config);
+            }
+
+            if (SUCCEEDED(result) && m_phase.load() == WorkerPhase::Initializing)
+            {
                 result = RegisterCapturePool(run);
             }
 
@@ -195,8 +209,7 @@ namespace HoloLink
                     {
                         SetEvent(m_changed);
                         
-                        // 제어 스레드 대기 상태 전환.
-                        // WorkerPhase::AwaitingViewerDestroy 상태에서 깨어난다.
+                        // 정지 요청으로 Capturing에서 Stopping으로 바뀔 때까지 대기한다.
                         m_phase.wait(WorkerPhase::Capturing);
                     }
                 }
@@ -216,26 +229,75 @@ namespace HoloLink
         SetEvent(m_changed);
     }
 
-    HRESULT PreviewSession::InitializeCapture(CaptureRun& run, const CaptureConfig& config)
+    HRESULT PreviewSession::GetAdapterDescription(const D3D11RenderEngine& engine, DXGI_ADAPTER_DESC& description) noexcept
     {
-        // 캡처 장치와 공유 텍스처를 먼저 준비한다.
-        RenderEngineConfig engineConfig{};
-        engineConfig.initDebugLayer = false;
-        engineConfig.initD3D = true;
-        engineConfig.initD2D = false;
-        engineConfig.initFontManager = false;
+        // 실제 생성된 D3D11 장치가 사용하는 GPU 정보를 조회한다.
+        description = {};
 
-        if (!run.engine.SetImmediateContextGateEnabled(true) ||
-            !run.engine.Initialize(engineConfig))
+        ID3D11Device1* const device = engine.GetD3DDevice();
+
+        if (!device)
+        {
+            return E_UNEXPECTED;
+        }
+
+        Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
+
+        HRESULT result = device->QueryInterface(IID_PPV_ARGS(dxgiDevice.GetAddressOf()));
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+        result = dxgiDevice->GetAdapter(adapter.GetAddressOf());
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        return adapter->GetDesc(&description);
+    }
+
+    HRESULT PreviewSession::InitializeRenderEngine(D3D11RenderEngine& engine)
+    {
+        // 캡처와 인코딩에 필요한 D3D11 장치만 초기화한다.
+        RenderEngineConfig config{};
+
+        config.initDebugLayer = false;
+        config.initD3D = true;
+        config.initD2D = false;
+        config.initFontManager = false;
+
+        if (!engine.SetImmediateContextGateEnabled(true))
         {
             return E_FAIL;
         }
 
-        if (!run.capture.Initialize(run.engine, config))
+        if (!engine.Initialize(config))
         {
-            const HRESULT result = run.capture.GetLastCaptureError();
+            return E_FAIL;
+        }
 
-            return FAILED(result) ? result : E_FAIL;
+        return S_OK;
+    }
+
+    HRESULT PreviewSession::InitializeCapture(CaptureRun& run, const CaptureConfig& config)
+    {
+        // 캡처 장치와 공유 텍스처를 먼저 준비한다.
+        const HRESULT result = InitializeRenderEngine(run.captureEngine);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        if (!run.capture.Initialize(run.captureEngine, config))
+        {
+            const HRESULT captureResult = run.capture.GetLastCaptureError();
+
+            return FAILED(captureResult) ? captureResult : E_FAIL;
         }
 
         run.capture.SetFrameCaptureCallback(&PreviewSession::OnFrameCaptured, this);
@@ -244,8 +306,84 @@ namespace HoloLink
         return S_OK;
     }
 
+    HRESULT PreviewSession::InitializeEncoder(CaptureRun& run, const CaptureConfig& config)
+    {
+        // 인코딩 전용 장치의 호환성을 확인하고 캡처 출력에 맞춰 NVENC를 초기화한다.
+        constexpr UINT NvidiaVendorId = 0x10DE;
+
+        HRESULT result = InitializeRenderEngine(run.encodeEngine);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        DXGI_ADAPTER_DESC captureAdapter{};
+
+        result = GetAdapterDescription(run.captureEngine, captureAdapter);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        DXGI_ADAPTER_DESC encodeAdapter{};
+
+        result = GetAdapterDescription(run.encodeEngine, encodeAdapter);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        // NVENC를 사용할 NVIDIA 장치인지 확인한다.
+        if (encodeAdapter.VendorId != NvidiaVendorId)
+        {
+            return DXGI_ERROR_UNSUPPORTED;
+        }
+
+        // 서로 다른 GPU에서 생성한 공유 텍스처의 사용을 제한한다.
+        if (captureAdapter.AdapterLuid.HighPart != encodeAdapter.AdapterLuid.HighPart ||
+            captureAdapter.AdapterLuid.LowPart != encodeAdapter.AdapterLuid.LowPart)
+        {
+            return DXGI_ERROR_UNSUPPORTED;
+        }
+
+        // 캡처 출력 크기와 목표 프레임률을 기준으로 인코더를 구성한다.
+        NvEncConfig encoderConfig{};
+
+        encoderConfig.width = run.capture.GetOutputWidth();
+        encoderConfig.height = run.capture.GetOutputHeight();
+
+        encoderConfig.frameRateNumerator = static_cast<std::uint32_t>(config.targetFps);
+        encoderConfig.frameRateDenominator = 1;
+
+        encoderConfig.averageBitrateBps = 20'000'000;
+        encoderConfig.gopLengthFrames = encoderConfig.frameRateNumerator;
+        encoderConfig.encodeSlotCount = 4;
+
+        // 인코딩 전용 장치와 해당 장치의 Immediate Context 접근 제어기를 전달한다.
+        if (!run.encoder.Initialize(
+            run.encodeEngine.GetD3DDevice(),
+            encoderConfig,
+            run.encodeEngine.GetImmediateContextGate()))
+        {
+            const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
+
+            return FAILED(error.nativeHResult) ? error.nativeHResult : E_FAIL;
+        }
+
+        // 인코더가 입력 사용을 마치거나 출력 패킷 및 오류를 발생시키면 Runtime에 통지한다.
+        run.encoder.SetFrameReleaseCallback(&PreviewSession::OnEncodeFrameReleased, this);
+        run.encoder.SetEncodedPacketCallback(&PreviewSession::OnEncodedPacket, this);
+        run.encoder.SetErrorCallback(&PreviewSession::OnEncoderError, this);
+
+        return S_OK;
+    }
+
     HRESULT PreviewSession::RegisterCapturePool(CaptureRun& run)
     {
+        // 같은 캡처 풀을 인코더와 미리보기 장치에 등록한다.
         const std::uint32_t count = run.capture.GetFramePoolCount();
 
         if (count == 0)
@@ -253,34 +391,46 @@ namespace HoloLink
             return E_UNEXPECTED;
         }
 
-        std::vector<D3D11ImageView::TexturePoolSlot> slots(count);
+        std::vector<HANDLE> sharedHandles(count);
+        std::vector<D3D11ImageView::TexturePoolSlot> viewerSlots(count);
 
-        // 캡처의 공유 핸들을 획득
+        // 동일한 캡처 슬롯을 두 소비자가 같은 인덱스로 참조하도록 구성한다.
         for (std::uint32_t index = 0; index < count; ++index)
         {
-            auto& slot = slots[index];
+            const HANDLE sharedHandle = run.capture.GetFramePoolSharedHandle(index);
 
-            slot.m_sharedHandle = run.capture.GetFramePoolSharedHandle(index);
-
-            if (slot.m_sharedHandle == nullptr)
+            if (sharedHandle == nullptr || sharedHandle == INVALID_HANDLE_VALUE)
             {
                 return E_HANDLE;
             }
 
-            slot.m_acquireKey = FRAME_POOL_MUTEX_KEY;
-            slot.m_releaseKey = FRAME_POOL_MUTEX_KEY;
+            sharedHandles[index] = sharedHandle;
+
+            auto& viewerSlot = viewerSlots[index];
+
+            viewerSlot.m_sharedHandle = sharedHandle;
+            viewerSlot.m_acquireKey = FRAME_POOL_MUTEX_KEY;
+            viewerSlot.m_releaseKey = FRAME_POOL_MUTEX_KEY;
         }
 
-        // 제출 중에는 슬롯별 사용권 하나만 보관한다.
+        // 인코딩 장치에서 캡처 공유 텍스처를 열어 입력 풀로 등록한다.
+        if (!run.encoder.RegisterSharedInputPool(sharedHandles.data(), count))
+        {
+            const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
+
+            return FAILED(error.nativeHResult) ? error.nativeHResult : E_FAIL;
+        }
+
+        // 미리보기 프레임의 사용권을 보관할 슬롯을 준비한다.
         {
             std::lock_guard<std::mutex> lock(m_framesMutex);
             m_pendingFrames.resize(count);
         }
 
-        // 이미지 뷰어 공유 풀에 캡처풀 핸들 등록
+        // 미리보기 장치에서도 동일한 캡처 공유 텍스처를 연다.
         return m_viewer.RegisterTexturePool(
-            slots,
-            &PreviewSession::OnFrameReturned,
+            viewerSlots,
+            &PreviewSession::OnPreviewFrameReturned,
             this,
             m_viewerPoolGeneration);
     }
@@ -325,6 +475,37 @@ namespace HoloLink
         static_cast<PreviewSession*>(userData)->RecordCaptureError(result);
     }
 
+    void PreviewSession::OnEncodeFrameReleased(const NvEncInputFrame&, void* userData) noexcept
+    {
+        // 입력 제출을 연결하기 전에는 반납 콜백이 발생할 수 없다.
+        auto* session = static_cast<PreviewSession*>(userData);
+
+        session->RecordCaptureError(E_UNEXPECTED);
+    }
+
+    void PreviewSession::OnEncodedPacket(const NvEncPacket& packet, void* userData) noexcept
+    {
+        // 인코딩 결과의 유효성을 확인한다. 패킷 데이터는 콜백 동안만 유효하다.
+        auto* session = static_cast<PreviewSession*>(userData);
+
+        if (packet.data == nullptr || packet.size == 0)
+        {
+            session->RecordCaptureError(E_UNEXPECTED);
+
+            return;
+        }
+
+        // 네트워크 연결 단계에서 압축 패킷을 송신한다.
+    }
+
+    void PreviewSession::OnEncoderError(NvEncErrorCode, void* userData) noexcept
+    {
+        // 인코더 내부 오류를 기록하고 제어 스레드에 종료를 요청한다.
+        auto* session = static_cast<PreviewSession*>(userData);
+
+        session->RecordCaptureError(E_FAIL);
+    }
+
     HRESULT PreviewSession::SubmitLatestFrame()
     {
         // 최신 캡처 프레임을 이미지 뷰어로 전달
@@ -351,7 +532,7 @@ namespace HoloLink
             std::lock_guard<std::mutex> lock(m_framesMutex);
 
             // 캡쳐된 프레임 정보를 저장해두었다가
-            // OnFrameReturned 에서 받은 프레임 정보와 매칭되는지 확인 후 정리한다.
+            // OnPreviewFrameReturned에서 동일한 프레임인지 확인한 후 정리한다.
             // 정상적인 프레임 정보를 반환 받는지 확인 하기 위해 PreviewSession 이 소유한다.
             auto& pending = m_pendingFrames[frame.m_slotIndex];
 
@@ -392,7 +573,7 @@ namespace HoloLink
         return S_OK;
     }
 
-    void PreviewSession::OnFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept
+    void PreviewSession::OnPreviewFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept
     {
         // ImageView 가 제출받은 프레임 처리를 끝내고 사용권을 돌려줄때 호출되는 콜백
         auto& self = *static_cast<PreviewSession*>(userData);
@@ -438,9 +619,21 @@ namespace HoloLink
             RecordCaptureError(run.capture.GetLastCaptureError());
         }
 
+        // 원본 캡처 풀을 해제하기 전에 모든 소비자를 정리한다.
+        ShutdownEncoder(run);
+
         UnregisterCapturePool();
+
         run.capture.Shutdown();
-        run.engine.Shutdown();
+        run.captureEngine.Shutdown();
+    }
+
+    void PreviewSession::ShutdownEncoder(CaptureRun& run)
+    {
+        // 인코더가 참조하는 장치와 Context Gate를 마지막에 해제한다.
+        run.encoder.Destroy();
+
+        run.encodeEngine.Shutdown();
     }
 
     void PreviewSession::UnregisterCapturePool()

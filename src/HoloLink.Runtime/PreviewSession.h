@@ -5,13 +5,16 @@
 #include "D3D11Engine/Core/D3D11RenderEngine.h"
 #include "D3D11DuplicateEngine/D3D11DuplicateEngine/D3D11DuplicateEngine.h"
 #include "D3D11ImageView/D3D11ImageView/ImageView.h"
+#include "NVCodec/NvEncode/D3D11NvEncoder.h"
 
-#include <atomic>             // for std::atomic
-#include <cstdint>            // for std::int32_t, std::uint32_t, std::uint64_t
-#include <memory>             // for std::unique_ptr
-#include <mutex>              // for std::mutex
-#include <thread>             // for std::jthread
-#include <vector>             // for std::vector
+#include <dxgi.h>   // for DXGI_ADAPTER_DESC
+#include <atomic>   // for std::atomic
+#include <cstdint>  // for std::int32_t, std::uint32_t, std::uint64_t
+#include <memory>   // for std::unique_ptr
+#include <mutex>    // for std::mutex
+#include <thread>   // for std::jthread
+#include <vector>   // for std::vector
+
 namespace HoloLink
 {
     class PreviewSession final
@@ -73,9 +76,12 @@ namespace HoloLink
         struct CaptureRun
         {
             // 선언 역순으로 파괴되므로 캡처 엔진보다 device가 오래 유지된다.
-            D3D11RenderEngine engine;
+            D3D11RenderEngine captureEngine;
             D3D11DuplicateEngine capture;
 
+            // 인코딩 전용 장치와 H.264 인코더
+            D3D11RenderEngine encodeEngine;
+            D3D11NvEncoder encoder;
 
             // 정상 종료 완료를 확인한 뒤에만 CaptureRun을 삭제한다.
             std::jthread worker;
@@ -92,26 +98,63 @@ namespace HoloLink
         // =====================================================================
 
         void RunCapture(CaptureRun& run, CaptureConfig config);
-        [[nodiscard]] HRESULT InitializeCapture(CaptureRun& run, const CaptureConfig& config);
-        [[nodiscard]] HRESULT RegisterCapturePool(CaptureRun& run);
-        void ShutdownCapture(CaptureRun& run);
-        void UnregisterCapturePool();
-
-        // =====================================================================
-        // 캡처 스레드 프레임 전달
-        // =====================================================================
-
-        static void OnFrameCaptured(void* userData) noexcept;
-        static void OnCaptureError(CaptureEventCode, HRESULT result, void* userData) noexcept;
-        static void OnRenderError(void* userData, HRESULT result) noexcept;
-        [[nodiscard]] HRESULT SubmitLatestFrame();
         void RequestStop() noexcept;
 
         // =====================================================================
-        // 렌더 콜백 / 오류
+        // D3D11 장치 초기화
         // =====================================================================
 
-        static void OnFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept;
+        [[nodiscard]] static HRESULT InitializeRenderEngine(D3D11RenderEngine& engine);
+
+        [[nodiscard]] static HRESULT GetAdapterDescription(const D3D11RenderEngine& engine, DXGI_ADAPTER_DESC& description) noexcept;
+
+        // =====================================================================
+        // 캡처 및 인코더 초기화
+        // =====================================================================
+
+        [[nodiscard]] HRESULT InitializeCapture(CaptureRun& run, const CaptureConfig& config);
+        [[nodiscard]] HRESULT InitializeEncoder(CaptureRun& run, const CaptureConfig& config);
+        [[nodiscard]] HRESULT RegisterCapturePool(CaptureRun& run);
+
+        // =====================================================================
+        // 캡처 및 인코더 종료
+        // =====================================================================
+
+        void ShutdownCapture(CaptureRun& run);
+        void ShutdownEncoder(CaptureRun& run);
+        void UnregisterCapturePool();
+
+        // =====================================================================
+        // 캡처 콜백
+        // =====================================================================
+
+        static void OnFrameCaptured(void* userData) noexcept;
+        static void OnCaptureError(CaptureEventCode code, HRESULT result, void* userData) noexcept;
+
+        // =====================================================================
+        // 미리보기 콜백
+        // =====================================================================
+
+        static void OnPreviewFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept;
+        static void OnRenderError(void* userData, HRESULT result) noexcept;
+
+        // =====================================================================
+        // 인코더 콜백
+        // =====================================================================
+
+        static void OnEncodeFrameReleased(const NvEncInputFrame& frame, void* userData) noexcept;
+        static void OnEncodedPacket(const NvEncPacket& packet, void* userData) noexcept;
+        static void OnEncoderError(NvEncErrorCode errorCode, void* userData) noexcept;
+
+        // =====================================================================
+        // 프레임 전달 및 사용권 관리
+        // =====================================================================
+
+        [[nodiscard]] HRESULT SubmitLatestFrame();
+
+        // =====================================================================
+        // 오류 처리
+        // =====================================================================
 
         void RecordCaptureError(HRESULT result) noexcept;
 
