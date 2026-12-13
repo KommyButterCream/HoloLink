@@ -89,8 +89,13 @@ namespace HoloLink
 
         struct PendingFrame
         {
-            FrameLease lease;
-            D3D11ImageView::SharedFrameId id;
+            // ImageView에 제출한 프레임의 사용권과 식별 정보
+            FrameLease previewLease;
+            D3D11ImageView::SharedFrameId previewId{};
+
+            // NVEncoder에 제출할 프레임의 사용권과 반납 식별자
+            FrameLease encodeLease;
+            std::uint64_t inputToken = 0;
         };
 
         // =====================================================================
@@ -115,6 +120,7 @@ namespace HoloLink
         [[nodiscard]] HRESULT InitializeCapture(CaptureRun& run, const CaptureConfig& config);
         [[nodiscard]] HRESULT InitializeEncoder(CaptureRun& run, const CaptureConfig& config);
         [[nodiscard]] HRESULT RegisterCapturePool(CaptureRun& run);
+        [[nodiscard]] HRESULT StartCaptureThreads(CaptureRun& run);
 
         // =====================================================================
         // 캡처 및 인코더 종료
@@ -151,11 +157,21 @@ namespace HoloLink
         // =====================================================================
 
         [[nodiscard]] HRESULT SubmitLatestFrame();
+        [[nodiscard]] HRESULT SubmitEncodeFrame(const FrameLease& previewLease);
+        [[nodiscard]] HRESULT SubmitImageViewFrame(FrameLease previewLease);
+        [[nodiscard]] HRESULT PrepareEncodeFrame(const FrameLease& previewLease, NvEncInputFrame& inputFrame);
+        [[nodiscard]] bool ReleaseEncodeFrame(const NvEncInputFrame& inputFrame) noexcept;
+
+        // =====================================================================
+        // 인코딩 결과 처리
+        // =====================================================================
+
+        [[nodiscard]] HRESULT ProcessEncodedPacket(const NvEncPacket& packet) noexcept;
 
         // =====================================================================
         // 오류 처리
         // =====================================================================
-
+        [[nodiscard]] static HRESULT ToEncoderHResult(NvEncErrorCode errorCode, HRESULT nativeHResult = S_OK) noexcept;
         void RecordCaptureError(HRESULT result) noexcept;
 
     private:
@@ -179,8 +195,11 @@ namespace HoloLink
         // 첫 실패를 보존하며 제어·렌더 스레드에서도 기록할 수 있다.
         std::atomic<HRESULT> m_captureResult = S_OK;
 
-        // 캡처 제출과 렌더 반환 콜백이 함께 접근한다.
+        // 캡처 제출과 미리보기 및 인코더 반납 콜백이 함께 접근한다.
         std::mutex m_framesMutex;
         std::vector<PendingFrame> m_pendingFrames;
+
+        // m_framesMutex를 잡은 상태에서 발급하며 0은 사용하지 않는다.
+        std::uint64_t m_nextInputToken = 0;
     };
 }

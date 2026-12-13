@@ -4,7 +4,7 @@
 #include <dxgi.h>      // for IDXGIDevice, IDXGIAdapter, DXGI_ADAPTER_DESC
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
-#include <cstdint> // for std::int32_t, std::uint32_t
+#include <cstdint> // for std::int32_t, std::uint32_t, std::uint64_t
 #include <memory>  // for std::make_unique
 #include <mutex>   // for std::lock_guard, std::mutex
 #include <new>     // for std::bad_alloc
@@ -191,27 +191,23 @@ namespace HoloLink
                 result = RegisterCapturePool(run);
             }
 
+            if (SUCCEEDED(result) && m_phase.load() == WorkerPhase::Initializing)
+            {
+                result = StartCaptureThreads(run);
+            }
+
             if (FAILED(result))
             {
                 RecordCaptureError(result);
             }
-            else if (m_phase.load() == WorkerPhase::Initializing)
+            else if (result == S_OK)
             {
-                if (!run.capture.StartThread())
-                {
-                    RecordCaptureError(run.capture.GetLastCaptureError());
-                }
-                else
-                {
-                    auto expected = WorkerPhase::Initializing;
+                auto expected = WorkerPhase::Initializing;
 
-                    if (m_phase.compare_exchange_strong(expected, WorkerPhase::Capturing))
-                    {
-                        SetEvent(m_changed);
-                        
-                        // 정지 요청으로 Capturing에서 Stopping으로 바뀔 때까지 대기한다.
-                        m_phase.wait(WorkerPhase::Capturing);
-                    }
+                if (m_phase.compare_exchange_strong(expected, WorkerPhase::Capturing))
+                {
+                    SetEvent(m_changed);
+                    m_phase.wait(WorkerPhase::Capturing);
                 }
             }
         }
@@ -370,7 +366,7 @@ namespace HoloLink
         {
             const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
 
-            return FAILED(error.nativeHResult) ? error.nativeHResult : E_FAIL;
+            return ToEncoderHResult(error.code, error.nativeHResult);
         }
 
         // 인코더가 입력 사용을 마치거나 출력 패킷 및 오류를 발생시키면 Runtime에 통지한다.
@@ -418,10 +414,10 @@ namespace HoloLink
         {
             const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
 
-            return FAILED(error.nativeHResult) ? error.nativeHResult : E_FAIL;
+            return ToEncoderHResult(error.code, error.nativeHResult);
         }
 
-        // 미리보기 프레임의 사용권을 보관할 슬롯을 준비한다.
+        // 미리보기와 인코더의 사용권을 캡처 슬롯별로 관리한다.
         {
             std::lock_guard<std::mutex> lock(m_framesMutex);
             m_pendingFrames.resize(count);
@@ -433,6 +429,31 @@ namespace HoloLink
             &PreviewSession::OnPreviewFrameReturned,
             this,
             m_viewerPoolGeneration);
+    }
+
+    HRESULT PreviewSession::StartCaptureThreads(CaptureRun& run)
+    {
+        // 첫 프레임 콜백 전에 인코더가 입력을 받을 수 있도록 준비한다.
+        if (!run.encoder.StartEncodeThread())
+        {
+            const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
+
+            return ToEncoderHResult(error.code, error.nativeHResult);
+        }
+
+        if (m_phase.load() != WorkerPhase::Initializing)
+        {
+            return S_FALSE;
+        }
+
+        if (!run.capture.StartThread())
+        {
+            const HRESULT result = run.capture.GetLastCaptureError();
+
+            return FAILED(result) ? result : E_FAIL;
+        }
+
+        return S_OK;
     }
 
     void PreviewSession::OnFrameCaptured(void* userData) noexcept
@@ -475,48 +496,95 @@ namespace HoloLink
         static_cast<PreviewSession*>(userData)->RecordCaptureError(result);
     }
 
-    void PreviewSession::OnEncodeFrameReleased(const NvEncInputFrame&, void* userData) noexcept
+    void PreviewSession::OnEncodeFrameReleased(const NvEncInputFrame& frame, void* userData) noexcept
     {
-        // 입력 제출을 연결하기 전에는 반납 콜백이 발생할 수 없다.
-        auto* session = static_cast<PreviewSession*>(userData);
+        // 인코더가 공유 입력 사용을 마치면 해당 캡처 사용권을 반납한다.
+        auto& self = *static_cast<PreviewSession*>(userData);
 
-        session->RecordCaptureError(E_UNEXPECTED);
+        if (!self.ReleaseEncodeFrame(frame))
+        {
+            self.RecordCaptureError(E_UNEXPECTED);
+        }
     }
 
     void PreviewSession::OnEncodedPacket(const NvEncPacket& packet, void* userData) noexcept
     {
-        // 인코딩 결과의 유효성을 확인한다. 패킷 데이터는 콜백 동안만 유효하다.
-        auto* session = static_cast<PreviewSession*>(userData);
+        // NVEncoder 완료 스레드에서 전달한 압축 패킷을 처리한다.
+        auto& self = *static_cast<PreviewSession*>(userData);
 
-        if (packet.data == nullptr || packet.size == 0)
+        const HRESULT result = self.ProcessEncodedPacket(packet);
+
+        if (FAILED(result))
         {
-            session->RecordCaptureError(E_UNEXPECTED);
-
-            return;
+            self.RecordCaptureError(result);
         }
-
-        // 네트워크 연결 단계에서 압축 패킷을 송신한다.
     }
 
-    void PreviewSession::OnEncoderError(NvEncErrorCode, void* userData) noexcept
+    void PreviewSession::OnEncoderError(NvEncErrorCode errorCode, void* userData) noexcept
     {
-        // 인코더 내부 오류를 기록하고 제어 스레드에 종료를 요청한다.
-        auto* session = static_cast<PreviewSession*>(userData);
+        // 인코더의 치명적 오류를 Runtime 오류로 변환하여 종료를 요청한다.
+        auto& self = *static_cast<PreviewSession*>(userData);
 
-        session->RecordCaptureError(E_FAIL);
+        self.RecordCaptureError(ToEncoderHResult(errorCode));
     }
 
     HRESULT PreviewSession::SubmitLatestFrame()
     {
-        // 최신 캡처 프레임을 이미지 뷰어로 전달
-        FrameLease lease = m_run->capture.AcquireLatestFrame();
+        // 최신 캡처 프레임의 사용권을 확보해 인코더와 미리보기에 전달한다.
+        FrameLease previewLease = m_run->capture.AcquireLatestFrame();
 
-        if (!lease)
+        if (!previewLease)
         {
             return S_OK;
         }
 
-        const std::int32_t slotId = lease.GetSlotId();
+        // 미리보기 사용권을 이동하기 전에 동일한 프레임을 인코더에 제출한다.
+        const HRESULT encodeResult = SubmitEncodeFrame(previewLease);
+
+        if (FAILED(encodeResult))
+        {
+            return encodeResult;
+        }
+
+        return SubmitImageViewFrame(std::move(previewLease));
+    }
+
+    HRESULT PreviewSession::SubmitEncodeFrame(const FrameLease& previewLease)
+    {
+        // 인코더용 사용권을 확보하고 공유 입력 프레임을 제출한다.
+        NvEncInputFrame inputFrame{};
+
+        const HRESULT result = PrepareEncodeFrame(previewLease, inputFrame);
+
+        if (result != S_OK)
+        {
+            return result;
+        }
+
+        // 접수한 입력은 인코더가 반납 콜백을 통해 사용권을 돌려준다.
+        if (m_run->encoder.EnqueueFrame(inputFrame))
+        {
+            return S_OK;
+        }
+
+        // 접수하지 않은 입력은 반납 콜백이 호출되지 않는다.
+        if (!ReleaseEncodeFrame(inputFrame))
+        {
+            return E_UNEXPECTED;
+        }
+
+        if (m_run->encoder.IsFaulted())
+        {
+            return ToEncoderHResult(m_run->encoder.GetLastError());
+        }
+
+        return m_phase.load() == WorkerPhase::Stopping ? S_FALSE : E_UNEXPECTED;
+    }
+
+    HRESULT PreviewSession::SubmitImageViewFrame(FrameLease previewLease)
+    {
+        // 미리보기 사용권을 보관하고 등록된 공유 슬롯의 식별 정보를 제출한다.
+        const std::int32_t slotId = previewLease.GetSlotId();
 
         if (slotId < 0 || static_cast<std::uint32_t>(slotId) >= m_pendingFrames.size())
         {
@@ -526,39 +594,39 @@ namespace HoloLink
         D3D11ImageView::SharedFrameId frame{};
         frame.m_poolGeneration = m_viewerPoolGeneration;
         frame.m_slotIndex = static_cast<std::uint32_t>(slotId);
-        frame.m_sequence = lease.GetFrameId();
+        frame.m_sequence = previewLease.GetFrameId();
 
         {
             std::lock_guard<std::mutex> lock(m_framesMutex);
 
-            // 캡쳐된 프레임 정보를 저장해두었다가
-            // OnPreviewFrameReturned에서 동일한 프레임인지 확인한 후 정리한다.
-            // 정상적인 프레임 정보를 반환 받는지 확인 하기 위해 PreviewSession 이 소유한다.
             auto& pending = m_pendingFrames[frame.m_slotIndex];
 
-            if (pending.lease)
+            if (pending.previewLease)
             {
-                // 인코더에서 가져가고 이미지 뷰어에서도 동일한 프레임을 가져갈 수 있다.
-                // 그러므로 이미 pending 에 등록된 경우는 중복 저장되지 않도록 한다.
                 return S_OK;
             }
 
             // 반환 콜백이 제출 함수보다 먼저 끝날 수 있으므로 사용권을 먼저 보관한다.
-            pending.id = frame;
-            pending.lease = std::move(lease);
+            pending.previewId = frame;
+            pending.previewLease = std::move(previewLease);
         }
 
-        // 실제 텍스처를 넘기지는 않고 인덱스 정보만 넘긴다.
-        // Shared Texture 는 이미 사전에 Register 되어 있다.
+        // 공유 텍스처는 이미 등록했으므로 프레임 식별 정보만 전달한다.
         const HRESULT result = m_viewer.SubmitTextureFrame(frame);
 
         if (FAILED(result))
         {
-            std::lock_guard<std::mutex> lock(m_framesMutex);
+            FrameLease rejectedLease;
 
-            auto& pending = m_pendingFrames[frame.m_slotIndex];
-            pending.lease.Reset();
-            pending.id = {};
+            {
+                std::lock_guard<std::mutex> lock(m_framesMutex);
+
+                auto& pending = m_pendingFrames[frame.m_slotIndex];
+                rejectedLease = std::move(pending.previewLease);
+                pending.previewId = {};
+            }
+
+            rejectedLease.Reset();
 
             return result;
         }
@@ -573,40 +641,162 @@ namespace HoloLink
         return S_OK;
     }
 
+    HRESULT PreviewSession::PrepareEncodeFrame(const FrameLease& previewLease, NvEncInputFrame& inputFrame)
+    {
+        // 미리보기와 동일한 캡처 프레임의 독립적인 인코더 사용권을 확보한다.
+        inputFrame = {};
+
+        if (!previewLease)
+        {
+            return E_INVALIDARG;
+        }
+
+        FrameLease encodeLease = m_run->capture.AcquireLatestFrame();
+
+        if (!encodeLease)
+        {
+            return S_FALSE;
+        }
+
+        // 두 번의 획득 사이에 최신 프레임이 변경되었다면 이번 입력은 건너뛴다.
+        if (encodeLease.GetGeneration() != previewLease.GetGeneration() ||
+            encodeLease.GetSlotId() != previewLease.GetSlotId() ||
+            encodeLease.GetFrameId() != previewLease.GetFrameId())
+        {
+            return S_FALSE;
+        }
+
+        const std::int32_t slotId = encodeLease.GetSlotId();
+
+        if (slotId < 0)
+        {
+            return E_UNEXPECTED;
+        }
+
+        const auto slotIndex = static_cast<std::uint32_t>(slotId);
+
+        std::lock_guard<std::mutex> lock(m_framesMutex);
+
+        if (slotIndex >= m_pendingFrames.size())
+        {
+            return E_UNEXPECTED;
+        }
+
+        auto& pending = m_pendingFrames[slotIndex];
+
+        // 이미 인코더가 해당 슬롯을 사용 중이면 중복 제출하지 않는다.
+        if (pending.encodeLease)
+        {
+            return S_FALSE;
+        }
+
+        // 0은 NVEncoder에서 유효하지 않은 토큰으로 사용한다.
+        if (++m_nextInputToken == 0)
+        {
+            ++m_nextInputToken;
+        }
+
+        inputFrame.sourceSlotId = slotId;
+        inputFrame.frameId = encodeLease.GetFrameId();
+        inputFrame.inputToken = m_nextInputToken;
+
+        // 제출 함수가 반환되기 전에 반납 콜백이 실행될 수 있다.
+        pending.inputToken = inputFrame.inputToken;
+        pending.encodeLease = std::move(encodeLease);
+
+        return S_OK;
+    }
+
+    bool PreviewSession::ReleaseEncodeFrame(const NvEncInputFrame& inputFrame) noexcept
+    {
+        // 제출 당시의 슬롯과 토큰을 확인한 뒤 인코더 사용권만 반납한다.
+        if (inputFrame.sourceSlotId < 0 || inputFrame.inputToken == 0)
+        {
+            return false;
+        }
+
+        const auto slotIndex = static_cast<std::uint64_t>(inputFrame.sourceSlotId);
+
+        FrameLease returnedLease;
+
+        {
+            std::lock_guard<std::mutex> lock(m_framesMutex);
+
+            if (slotIndex >= m_pendingFrames.size())
+            {
+                return false;
+            }
+
+            auto& pending = m_pendingFrames[slotIndex];
+
+            if (!pending.encodeLease ||
+                pending.inputToken != inputFrame.inputToken ||
+                pending.encodeLease.GetFrameId() != inputFrame.frameId)
+            {
+                return false;
+            }
+
+            pending.inputToken = 0;
+            returnedLease = std::move(pending.encodeLease);
+        }
+
+        // Runtime의 잠금을 해제한 후 캡처 풀에 사용권을 반납한다.
+        returnedLease.Reset();
+
+        return true;
+    }
+
+    HRESULT PreviewSession::ProcessEncodedPacket(const NvEncPacket& packet) noexcept
+    {
+        // 압축 데이터는 콜백 동안만 유효하므로 포인터를 보관하지 않는다.
+        if (packet.data == nullptr || packet.size == 0)
+        {
+            return E_UNEXPECTED;
+        }
+
+        // 네트워크 연결 단계에서 송신 버퍼가 압축 데이터를 소유하도록 구성한다.
+
+        return S_OK;
+    }
+
     void PreviewSession::OnPreviewFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept
     {
-        // ImageView 가 제출받은 프레임 처리를 끝내고 사용권을 돌려줄때 호출되는 콜백
+        // ImageView가 사용을 마친 프레임의 미리보기 사용권을 반납한다.
         auto& self = *static_cast<PreviewSession*>(userData);
 
-        std::lock_guard<std::mutex> lock(self.m_framesMutex);
+        FrameLease returnedLease;
 
-        if (info.m_frame.m_slotIndex >= self.m_pendingFrames.size())
         {
-            self.RecordCaptureError(E_UNEXPECTED);
-            return;
+            std::lock_guard<std::mutex> lock(self.m_framesMutex);
+
+            if (info.m_frame.m_slotIndex >= self.m_pendingFrames.size())
+            {
+                self.RecordCaptureError(E_UNEXPECTED);
+                return;
+            }
+
+            auto& pending = self.m_pendingFrames[info.m_frame.m_slotIndex];
+
+            if (!pending.previewLease ||
+                pending.previewId.m_poolGeneration != info.m_frame.m_poolGeneration ||
+                pending.previewId.m_sequence != info.m_frame.m_sequence)
+            {
+                self.RecordCaptureError(E_UNEXPECTED);
+                return;
+            }
+
+            if (info.m_reason == D3D11ImageView::FrameReturnReason::Failed || FAILED(info.m_result))
+            {
+                // 재사용 안전성이 불명확하므로 생산자 정지와 풀 해제까지 사용권을 유지한다.
+                self.RecordCaptureError(FAILED(info.m_result) ? info.m_result : E_FAIL);
+                return;
+            }
+
+            returnedLease = std::move(pending.previewLease);
+            pending.previewId = {};
         }
 
-        auto& pending = self.m_pendingFrames[info.m_frame.m_slotIndex];
-
-        // 반환받은 프레임이 이전에 기록해둔 정보와 일치하는지 확인
-        if (!pending.lease ||
-            pending.id.m_poolGeneration != info.m_frame.m_poolGeneration ||
-            pending.id.m_sequence != info.m_frame.m_sequence)
-        {
-            self.RecordCaptureError(E_UNEXPECTED);
-            return;
-        }
-
-        if (info.m_reason == D3D11ImageView::FrameReturnReason::Failed || FAILED(info.m_result))
-        {
-            // 재사용 안전성이 불명확하므로 생산자 정지와 풀 해제까지 lease를 유지한다.
-            self.RecordCaptureError(info.m_result);
-            return;
-        }
-
-        // 일치하는 경우 해당 프레임 사용이 완료되었으므로 슬롯 초기화
-        pending.lease.Reset();
-        pending.id = {};
+        returnedLease.Reset();
     }
 
     void PreviewSession::ShutdownCapture(CaptureRun& run)
@@ -633,11 +823,19 @@ namespace HoloLink
         // 인코더가 참조하는 장치와 Context Gate를 마지막에 해제한다.
         run.encoder.Destroy();
 
+        const NvEncErrorCode errorCode = run.encoder.GetLastError();
+
+        if (errorCode != NvEncErrorCode::None)
+        {
+            RecordCaptureError(ToEncoderHResult(errorCode));
+        }
+
         run.encodeEngine.Shutdown();
     }
 
     void PreviewSession::UnregisterCapturePool()
     {
+        // 미리보기 풀 해제 후 남아 있는 캡처 사용권을 회수한다.
         if (m_viewerPoolGeneration != 0)
         {
             const HRESULT result = m_viewer.UnregisterTexturePool(m_viewerPoolGeneration);
@@ -654,8 +852,14 @@ namespace HoloLink
             m_viewerPoolGeneration = 0;
         }
 
-        std::lock_guard<std::mutex> lock(m_framesMutex);
-        m_pendingFrames.clear();
+        // 두 소비자의 종료가 완료된 후 남아 있는 사용권을 회수한다.
+        std::vector<PendingFrame> remainingFrames;
+
+        {
+            std::lock_guard<std::mutex> lock(m_framesMutex);
+
+            remainingFrames.swap(m_pendingFrames);
+        }
     }
 
     HoloLinkCaptureState PreviewSession::ProcessCaptureEvent()
@@ -717,14 +921,42 @@ namespace HoloLink
         return HoloLinkCaptureState::Faulted;
     }
 
+    HRESULT PreviewSession::ToEncoderHResult(NvEncErrorCode errorCode, HRESULT nativeHResult) noexcept
+    {
+        // 원래 HRESULT가 있으면 유지하고, 없으면 인코더 오류 분류를 변환한다.
+        if (FAILED(nativeHResult))
+        {
+            return nativeHResult;
+        }
+
+        switch (errorCode)
+        {
+        case NvEncErrorCode::OutputTimeout:
+            return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+
+        case NvEncErrorCode::SlotRingCorrupted:
+            return E_UNEXPECTED;
+
+        case NvEncErrorCode::OutputReadFailed:
+        case NvEncErrorCode::OutputUnmapFailed:
+        case NvEncErrorCode::EncoderFaulted:
+        case NvEncErrorCode::SharedInputFailed:
+        case NvEncErrorCode::None:
+        default:
+            return E_FAIL;
+        }
+    }
+
     void PreviewSession::RecordCaptureError(HRESULT result) noexcept
     {
+        // 최초 실패만 저장하고 제어 스레드와 UI에 상태 변경을 알린다.
         if (SUCCEEDED(result))
         {
             result = E_FAIL;
         }
 
         HRESULT expected = S_OK;
+
         if (m_captureResult.compare_exchange_strong(expected, result))
         {
             RequestStop();
