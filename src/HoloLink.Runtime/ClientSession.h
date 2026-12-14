@@ -8,8 +8,10 @@
 #include "D3D11ImageView/D3D11ImageView/ImageView.h"
 #include "NVCodec/NvDecode/D3D11NvDecoder.h"
 
+#include <array>    // for std::array
+#include <mutex>    // for std::mutex
 #include <atomic>   // for std::atomic
-#include <cstdint>  // for std::int32_t, std::uint16_t
+#include <cstdint>  // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <thread>   // for std::jthread
 
 namespace HoloLink
@@ -67,8 +69,44 @@ namespace HoloLink
         // 연결 실행 리소스
         // =====================================================================
 
+        static constexpr std::uint32_t OutputSlotCount = 8;
+
+        enum class ControlRequest
+        {
+            Idle,
+            RegisterPool,
+            Stop
+        };
+
+        struct PendingFrame
+        {
+            const D3D11NvDecoder::Frame* frame = nullptr;
+            D3D11ImageView::SharedFrameId id{};
+        };
+
         struct ConnectionRun
         {
+            explicit ConnectionRun(ClientSession& session)
+                : owner(session)
+            {
+            }
+
+            ClientSession& owner;
+
+            // 디코더 출력 풀 정보
+            D3D11NvDecoder::SharedOutputPool pool{};
+
+            std::uint64_t viewerGeneration = 0;
+            std::uint64_t sequence = 0;
+
+            bool fitOnCopy = true;
+
+            std::mutex framesMutex;
+
+            // ImageView에 제출한 프레임 사용권
+            std::array<PendingFrame, OutputSlotCount> pending{};
+
+            // 역순 소멸 중에도 콜백이 참조하는 위 멤버들은 유지한다.
             D3D11RenderEngine decodeEngine;
             D3D11NvDecoder decoder;
             StreamingClient client;
@@ -82,7 +120,11 @@ namespace HoloLink
 
         [[nodiscard]] StreamingClient::Callbacks CreateCallbacks(ConnectionRun& run);
 
-        void WaitForStopRequest() const noexcept;
+        void WaitForControlRequests(ConnectionRun& run) noexcept;
+
+        [[nodiscard]] bool IsReceiving() const noexcept;
+
+        void MarkConnected() noexcept;
 
         void RequestStop(HRESULT result = S_OK) noexcept;
 
@@ -112,13 +154,31 @@ namespace HoloLink
         // NVDecoder 콜백
         // =====================================================================
 
+        static void OnDecodedFrame(const D3D11NvDecoder::Frame& frame, void* userData) noexcept;
+
         static void OnDecoderError(NvDecErrorCode errorCode, void* userData) noexcept;
 
         // =====================================================================
         // ImageView 콜백
         // =====================================================================
 
+        static void OnFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept;
+
         static void OnRenderError(void* userData, HRESULT result) noexcept;
+
+        // =====================================================================
+        // 공유 출력 풀 및 프레임 사용권
+        // =====================================================================
+
+        [[nodiscard]] bool PrepareOutputPool(ConnectionRun& run, const D3D11NvDecoder::Frame& frame);
+
+        [[nodiscard]] HRESULT RegisterOutputPool(ConnectionRun& run);
+
+        [[nodiscard]] HRESULT UnregisterOutputPool(ConnectionRun& run);
+
+        [[nodiscard]] HRESULT SubmitDecodedFrame(ConnectionRun& run, const D3D11NvDecoder::Frame& frame);
+
+        [[nodiscard]] static bool ReturnFrame(ConnectionRun& run, const D3D11ImageView::SharedFrameId& id);
 
         // =====================================================================
         // 오류 변환 및 상태 변경
@@ -156,6 +216,13 @@ namespace HoloLink
         // =====================================================================
         // 영상 출력
         // =====================================================================
+
+        // UI가 작업 시작 전에 기록한다. 영상 호스트 연결 전에는 수신 전용 경로를 유지한다.
+        bool m_hasViewer = false;
+
+        std::atomic<ControlRequest> m_control = ControlRequest::Stop;
+        std::atomic<bool> m_fitPending = false;
+        std::atomic<bool> m_destroyViewerPending = false;
 
         D3D11ImageView::ImageView m_viewer;
 

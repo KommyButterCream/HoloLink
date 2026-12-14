@@ -2,7 +2,9 @@
 
 #include <d3d11_1.h> // for ID3D11Device1
 
-#include <cstdint>   // for std::int32_t, std::uint8_t, std::uint16_t
+#include <array>     // for std::array
+#include <mutex>     // for std::lock_guard, std::mutex
+#include <cstdint>   // for std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t
 #include <exception> // for std::terminate
 #include <new>       // for std::bad_alloc
 #include <thread>    // for std::jthread
@@ -186,6 +188,9 @@ namespace HoloLink
             options.network.maxPendingJobs = 1024;
             options.network.maxPendingPacketBytes = 32 * 1024 * 1024;
 
+            m_hasViewer = GetWindow() != nullptr;
+            m_control.store(ControlRequest::Idle);
+            m_fitPending.store(false);
             m_connectionResult.store(S_OK);
 
             m_state.store(HoloLinkConnectionState::Connecting);
@@ -234,7 +239,33 @@ namespace HoloLink
 
     HoloLinkConnectionState ClientSession::ProcessConnectionEvent()
     {
-        // 종료된 제어 스레드를 정리하고 UI에 최종 상태를 전달한다.
+        // 풀 해제 실패 시 렌더 콜백이 모두 끝나야 제어 스레드를 진행시킬 수 있다.
+        if (m_destroyViewerPending.load())
+        {
+            const HRESULT result = m_viewer.Destroy();
+
+            if (FAILED(result))
+            {
+                m_renderResult.store(result);
+                SetEvent(m_changed);
+
+                return HoloLinkConnectionState::Disconnecting;
+            }
+
+            m_destroyViewerPending.store(false);
+            m_destroyViewerPending.notify_one();
+        }
+
+        if (m_fitPending.exchange(false) && m_state.load() == HoloLinkConnectionState::Connected)
+        {
+            const HRESULT result = Fit();
+
+            if (FAILED(result))
+            {
+                RequestStop(result);
+            }
+        }
+
         auto state = m_state.load();
 
         if (state == HoloLinkConnectionState::Idle ||
@@ -262,7 +293,7 @@ namespace HoloLink
         // 디코더를 먼저 준비하고 네트워크 수신을 시작한다.
         try
         {
-            ConnectionRun run;
+            ConnectionRun run(*this);
 
             auto isConnecting = [this]() noexcept
                 {
@@ -296,7 +327,7 @@ namespace HoloLink
                 }
                 else
                 {
-                    WaitForStopRequest();
+                    WaitForControlRequests(run);
                 }
             }
 
@@ -345,17 +376,61 @@ namespace HoloLink
         return callbacks;
     }
 
-    void ClientSession::WaitForStopRequest() const noexcept
+    void ClientSession::WaitForControlRequests(ConnectionRun& run) noexcept
     {
-        // 연결 상태가 변경될 때만 깨어나 종료 요청 여부를 확인한다.
-        auto state = m_state.load();
-
-        while (state == HoloLinkConnectionState::Connecting ||
-            state == HoloLinkConnectionState::Connected)
+        // 최초 등록과 세대 변경만 제어 스레드에서 처리한다.
+        while (IsReceiving())
         {
-            m_state.wait(state);
+            m_control.wait(ControlRequest::Idle);
 
-            state = m_state.load();
+            if (m_control.load() != ControlRequest::RegisterPool || !IsReceiving())
+            {
+                break;
+            }
+
+            HRESULT result = E_FAIL;
+
+            try
+            {
+                result = RegisterOutputPool(run);
+            }
+            catch (const std::bad_alloc&)
+            {
+                result = E_OUTOFMEMORY;
+            }
+            catch (...)
+            {
+                result = E_FAIL;
+            }
+
+            if (FAILED(result))
+            {
+                RequestStop(result);
+                break;
+            }
+
+            m_control.store(ControlRequest::Idle);
+            m_control.notify_all();
+        }
+    }
+
+    bool ClientSession::IsReceiving() const noexcept
+    {
+        // 첫 영상이 도착하기 전에도 패킷과 디코딩 결과를 받는다.
+        const auto state = m_state.load();
+
+        return state == HoloLinkConnectionState::Connecting ||
+               state == HoloLinkConnectionState::Connected;
+    }
+
+    void ClientSession::MarkConnected() noexcept
+    {
+        // 종료 요청이 먼저 처리됐다면 다시 Connected로 돌아가지 않는다.
+        auto expected = HoloLinkConnectionState::Connecting;
+
+        if (m_state.compare_exchange_strong(expected, HoloLinkConnectionState::Connected))
+        {
+            SetEvent(m_changed);
         }
     }
 
@@ -374,7 +449,12 @@ namespace HoloLink
                     m_connectionResult.store(result);
                 }
 
-                m_state.notify_one();
+                // 등록 중에는 제어 스레드만 요청을 완료할 수 있다. 핸들을 빌려준 콜백을 먼저 깨우지 않는다.
+                auto idle = ControlRequest::Idle;
+                if (m_control.compare_exchange_strong(idle, ControlRequest::Stop))
+                {
+                    m_control.notify_all();
+                }
 
                 SetEvent(m_changed);
 
@@ -420,7 +500,7 @@ namespace HoloLink
         config.initialPacketCapacity = 512 * 1024;
         config.maxPacketSize = Protocol::MaxFrameBytes;
 
-        config.outputSlotCount = 8;
+        config.outputSlotCount = OutputSlotCount;
 
         config.sharedOutputTextureMode = true;
         config.sharedOutputKeyedMutex = true;
@@ -441,8 +521,13 @@ namespace HoloLink
 
     HRESULT ClientSession::StartDecoder(ConnectionRun& run)
     {
-        // 디코딩 스레드가 시작되기 전에 오류 콜백을 등록한다.
-        run.decoder.SetErrorCallback(&ClientSession::OnDecoderError, this);
+        // 디코딩 스레드가 시작되기 전에 콜백과 실행 컨텍스트를 확정한다.
+        if (m_hasViewer)
+        {
+            run.decoder.SetFrameCallback(&ClientSession::OnDecodedFrame, &run);
+        }
+
+        run.decoder.SetErrorCallback(&ClientSession::OnDecoderError, &run);
 
         if (!run.decoder.StartDecodeThread())
         {
@@ -454,7 +539,10 @@ namespace HoloLink
 
     void ClientSession::ShutdownConnection(ConnectionRun& run)
     {
-        // 네트워크 입력을 차단한 후 디코더 워커와 GPU 리소스를 정리한다.
+        // 등록을 기다리는 디코더를 먼저 깨운 뒤 워커를 합류시킨다.
+        m_control.store(ControlRequest::Stop);
+        m_control.notify_all();
+
         const auto result = run.client.Stop();
 
         if (result == IOCPNetwork::StopResult::InvalidCallContext)
@@ -463,6 +551,31 @@ namespace HoloLink
         }
 
         run.decoder.StopDecodeThread();
+
+        const HRESULT poolResult = UnregisterOutputPool(run);
+
+        if (FAILED(poolResult))
+        {
+            // UI의 Destroy가 완료되기 전에는 run을 참조하는 반환 콜백이 남을 수 있다.
+            HRESULT expected = S_OK;
+
+            m_connectionResult.compare_exchange_strong(expected, poolResult);
+            m_renderResult.store(poolResult);
+            m_destroyViewerPending.store(true);
+            SetEvent(m_changed);
+            m_destroyViewerPending.wait(true);
+            run.viewerGeneration = 0;
+        }
+
+        // 양쪽 워커가 모두 정지한 뒤에만 남은 참조를 회수한다.
+        for (auto& entry : run.pending)
+        {
+            if (entry.frame)
+            {
+                run.decoder.ReleaseFrame(const_cast<D3D11NvDecoder::Frame*>(entry.frame));
+                entry = {};
+            }
+        }
 
         run.decoder.Destroy();
     }
@@ -488,10 +601,7 @@ namespace HoloLink
     bool ClientSession::OnEncodedFrame(ConnectionRun& run, const Protocol::EncodedFrameView& frame) noexcept
     {
         // 네트워크 수신 버퍼가 유효한 동안 디코더 입력 큐에 패킷을 제출한다.
-        auto state = m_state.load();
-
-        if (state != HoloLinkConnectionState::Connecting &&
-            state != HoloLinkConnectionState::Connected)
+        if (!IsReceiving())
         {
             return false;
         }
@@ -503,11 +613,7 @@ namespace HoloLink
             return false;
         }
 
-        if (state == HoloLinkConnectionState::Connecting && !frame.isIdr)
-        {
-            return true;
-        }
-
+        // 최초 IDR 필터는 StreamingClient가 담당한다. 출력 대기 중에도 후속 P 프레임이 필요하다.
         NvDecPacket packet{};
 
         packet.data = reinterpret_cast<const std::uint8_t*>(frame.data.data());
@@ -525,16 +631,9 @@ namespace HoloLink
             return false;
         }
 
-        if (state == HoloLinkConnectionState::Connecting)
+        if (!m_hasViewer)
         {
-            if (!m_state.compare_exchange_strong(state, HoloLinkConnectionState::Connected))
-            {
-                return false;
-            }
-
-            m_state.notify_one();
-
-            SetEvent(m_changed);
+            MarkConnected();
         }
 
         return true;
@@ -546,32 +645,77 @@ namespace HoloLink
         RequestStop(ToDisconnectHResult(info));
     }
 
+    void ClientSession::OnDecodedFrame(const D3D11NvDecoder::Frame& frame, void* userData) noexcept
+    {
+        // 최초 프레임은 풀 등록이 끝날 때까지 콜백 안에서 원본 참조를 유지한다.
+        auto& run = *static_cast<ConnectionRun*>(userData);
+        auto& self = run.owner;
+
+        try
+        {
+            if (!self.IsReceiving() || !self.PrepareOutputPool(run, frame) || !self.IsReceiving())
+            {
+                return;
+            }
+
+            const HRESULT result = self.SubmitDecodedFrame(run, frame);
+
+            if (FAILED(result))
+            {
+                self.RequestStop(result);
+            }
+        }
+        catch (const std::bad_alloc&)
+        {
+            self.RequestStop(E_OUTOFMEMORY);
+        }
+        catch (...)
+        {
+            self.RequestStop(E_FAIL);
+        }
+    }
+
     void ClientSession::OnDecoderError(NvDecErrorCode errorCode, void* userData) noexcept
     {
-        // 일시적인 출력 부족은 허용하고 복구할 수 없는 디코더 오류만 종료한다.
-        auto& self = *static_cast<ClientSession*>(userData);
-
-        switch (errorCode)
+        // 출력 부족은 일시적인 알림이며, 치명적인 오류만 종료로 전달한다.
+        if (errorCode == NvDecErrorCode::None ||
+            errorCode == NvDecErrorCode::OutputUnavailable ||
+            errorCode == NvDecErrorCode::OutputNotConsumed)
         {
-        case NvDecErrorCode::None:
-        case NvDecErrorCode::OutputUnavailable:
-        case NvDecErrorCode::OutputNotConsumed:
             return;
+        }
 
-        case NvDecErrorCode::ParseFailed:
-            self.RequestStop(
-                HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+        auto& run = *static_cast<ConnectionRun*>(userData);
+        run.owner.RequestStop(ToDecoderHResult(run.decoder.GetLastErrorInfo()));
+    }
 
+    void ClientSession::OnFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept
+    {
+        auto& run = *static_cast<ConnectionRun*>(userData);
+        auto& self = run.owner;
+
+        // 복사, 교체, 취소, 실패 모두 하나의 참조를 반납한다.
+        const bool failed = info.m_reason == D3D11ImageView::FrameReturnReason::Failed || FAILED(info.m_result);
+
+        if (failed)
+        {
+            self.RequestStop(FAILED(info.m_result) ? info.m_result : E_FAIL);
+        }
+
+        if (!ReturnFrame(run, info.m_frame))
+        {
+            self.RequestStop(E_UNEXPECTED);
             return;
+        }
 
-        case NvDecErrorCode::DecodeFailed:
-        case NvDecErrorCode::DisplayFailed:
-        case NvDecErrorCode::ReconfigureFailed:
-        case NvDecErrorCode::DecoderFaulted:
-        default:
-            self.RequestStop(E_FAIL);
-
-            return;
+        if (!failed && 
+            info.m_reason == D3D11ImageView::FrameReturnReason::Copied &&
+            run.fitOnCopy && self.IsReceiving())
+        {
+            run.fitOnCopy = false;
+            self.MarkConnected();
+            self.m_fitPending.store(true);
+            SetEvent(self.m_changed);
         }
     }
 
@@ -591,6 +735,179 @@ namespace HoloLink
 
         // 연결 대기 중 발생한 렌더 오류도 UI에 전달한다.
         SetEvent(self.m_changed);
+    }
+
+    bool ClientSession::PrepareOutputPool(ConnectionRun& run, const D3D11NvDecoder::Frame& frame)
+    {
+        // 같은 세대의 일반 프레임은 제어 스레드를 거치지 않는다.
+        if (run.viewerGeneration != 0 && frame.poolGeneration == run.pool.generation)
+        {
+            return true;
+        }
+
+        if (!run.decoder.GetSharedOutputPool(run.pool) ||
+            run.pool.generation == 0 ||
+            run.pool.generation != frame.poolGeneration ||
+            run.pool.count != OutputSlotCount)
+        {
+            RequestStop(E_UNEXPECTED);
+            return false;
+        }
+
+        // 이 콜백이 반환되기 전까지 디코더가 원본 프레임과 Legacy 핸들을 유지한다.
+        auto expected = ControlRequest::Idle;
+
+        if (!m_control.compare_exchange_strong(expected, ControlRequest::RegisterPool))
+        {
+            if (expected != ControlRequest::Stop)
+            {
+                RequestStop(E_UNEXPECTED);
+            }
+
+            return false;
+        }
+
+        m_control.notify_all();
+        m_control.wait(ControlRequest::RegisterPool);
+
+        return m_control.load() == ControlRequest::Idle && run.viewerGeneration != 0;
+    }
+
+    HRESULT ClientSession::RegisterOutputPool(ConnectionRun& run)
+    {
+        // 디코더의 출력 풀 세대와 ImageView가 발급하는 세대는 서로 독립적이다.
+        const HRESULT result = UnregisterOutputPool(run);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        std::array<D3D11ImageView::TexturePoolSlot, OutputSlotCount> slots{};
+
+        for (std::uint32_t index = 0; index < OutputSlotCount; ++index)
+        {
+            slots[index].m_sharedHandle = run.pool.handles[index];
+            slots[index].m_acquireKey = 0;
+            slots[index].m_releaseKey = 0;
+        }
+
+        run.fitOnCopy = true;
+
+        return m_viewer.RegisterLegacyTexturePool(
+            slots,
+            &ClientSession::OnFrameReturned,
+            &run,
+            run.viewerGeneration);
+    }
+
+    HRESULT ClientSession::UnregisterOutputPool(ConnectionRun& run)
+    {
+        // 성공 시 이 세대의 반환 콜백은 모두 종료되어 있다.
+        if (run.viewerGeneration == 0)
+        {
+            return S_OK;
+        }
+
+        const HRESULT result = m_viewer.UnregisterTexturePool(run.viewerGeneration);
+
+        if (SUCCEEDED(result))
+        {
+            run.viewerGeneration = 0;
+        }
+
+        return result;
+    }
+
+    HRESULT ClientSession::SubmitDecodedFrame(ConnectionRun& run, const D3D11NvDecoder::Frame& frame)
+    {
+        // 슬롯을 재사용해도 이전 제출과 구분할 수 있도록 매번 새 순번을 발급한다.
+        if (frame.slot >= OutputSlotCount ||
+            frame.sharedHandle != run.pool.handles[frame.slot] ||
+            frame.poolGeneration != run.pool.generation ||
+            run.viewerGeneration == 0)
+        {
+            return E_UNEXPECTED;
+        }
+
+        D3D11ImageView::SharedFrameId id{};
+        id.m_poolGeneration = run.viewerGeneration;
+        id.m_slotIndex = frame.slot;
+        id.m_sequence = ++run.sequence;
+
+        if (id.m_sequence == 0)
+        {
+            return HRESULT_FROM_WIN32(ERROR_ARITHMETIC_OVERFLOW);
+        }
+
+        {
+            std::lock_guard<std::mutex> lock(run.framesMutex);
+            auto& entry = run.pending[frame.slot];
+
+            if (entry.frame != nullptr || !run.decoder.RetainFrame(frame))
+            {
+                return E_UNEXPECTED;
+            }
+
+            entry = { &frame, id };
+        }
+
+        // 반환 콜백이 SubmitTextureFrame보다 먼저 끝날 수 있으므로 잠금 밖에서 제출한다.
+        HRESULT result = E_FAIL;
+
+        try
+        {
+            result = m_viewer.SubmitTextureFrame(id);
+        }
+        catch (...)
+        {
+            (void)ReturnFrame(run, id);
+            throw;
+        }
+
+        if (result != S_OK)
+        {
+            // 접수 실패 시 반환 콜백은 없으므로 제출자가 회수한다.
+            if (!ReturnFrame(run, id))
+            {
+                return E_UNEXPECTED;
+            }
+
+            return FAILED(result) ? result : E_UNEXPECTED;
+        }
+
+        return S_OK;
+    }
+
+    bool ClientSession::ReturnFrame(ConnectionRun& run, const D3D11ImageView::SharedFrameId& id)
+    {
+        // 같은 슬롯의 이전 제출에 대한 반환이 새 프레임을 해제하지 않도록 한다.
+        if (id.m_slotIndex >= OutputSlotCount)
+        {
+            return false;
+        }
+
+        const D3D11NvDecoder::Frame* frame = nullptr;
+
+        {
+            std::lock_guard<std::mutex> lock(run.framesMutex);
+            auto& entry = run.pending[id.m_slotIndex];
+
+            if (!entry.frame ||
+                entry.id.m_poolGeneration != id.m_poolGeneration ||
+                entry.id.m_sequence != id.m_sequence)
+            {
+                return false;
+            }
+
+            frame = entry.frame;
+            entry = {};
+        }
+
+        // DLL은 const 참조로 빌려주지만 반납 시에는 원본 슬롯의 비상수 포인터를 받는다.
+        run.decoder.ReleaseFrame(const_cast<D3D11NvDecoder::Frame*>(frame));
+
+        return true;
     }
 
     HRESULT ClientSession::ToStartHResult(IOCPNetwork::StartResult result) noexcept
