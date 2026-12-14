@@ -1,0 +1,134 @@
+using System.Runtime.InteropServices;
+using HoloLink.Managed.Interop;
+
+namespace HoloLink.Managed;
+
+// HoloLinkConnectionState와 값과 순서를 동일하게 유지한다.
+public enum ClientConnectionState : uint
+{
+    Idle,
+    Connecting,
+    Connected,
+    Disconnecting,
+    Faulted
+}
+
+public sealed class NativeClientSession : IDisposable
+{
+    private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
+    private readonly AutoResetEvent _changed = new(false);
+    private readonly RegisteredWaitHandle _registration;
+
+    private nint _handle;
+
+    public event EventHandler? ConnectionEvent;
+
+    public NativeClientSession()
+    {
+        try
+        {
+            RuntimeCompatibility.EnsureCompatible();
+
+            // 대기 콜백은 UI에 알림만 전달한다. 세션 API는 생성 스레드 전용이다.
+            _registration = ThreadPool.RegisterWaitForSingleObject(
+                _changed, (_, _) => ConnectionEvent?.Invoke(this, EventArgs.Empty),
+                null, Timeout.Infinite, false);
+
+            int result = NativeMethods.ClientCreate(_changed.SafeWaitHandle, out _handle);
+
+            ThrowIfFailed(result, "클라이언트 세션 생성");
+        }
+        catch
+        {
+            _registration?.Unregister(null);
+            _changed.Dispose();
+            throw;
+        }
+    }
+
+    public void Connect(string serverAddress, ushort port)
+    {
+        VerifyAccessAndLifetime();
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(serverAddress);
+
+        if (serverAddress.Contains('\0'))
+        {
+            throw new ArgumentException("잘못된 서버 주소입니다.", nameof(serverAddress));
+        }
+
+        if (port == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(port));
+        }
+
+        int result = NativeMethods.ClientConnect(_handle, serverAddress, port);
+        ThrowIfFailed(result, "서버 연결 요청");
+    }
+
+    public void Disconnect()
+    {
+        VerifyAccessAndLifetime();
+
+        ThrowIfFailed(NativeMethods.ClientDisconnect(_handle), "연결 종료 요청");
+    }
+
+    public ClientConnectionState ProcessConnectionEvent()
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.ClientProcessConnectionEvent(_handle, out var state);
+
+        ThrowIfFailed(result, "연결 상태 조회");
+
+        return state;
+    }
+
+    public int GetLastResult()
+    {
+        VerifyAccessAndLifetime();
+
+        int queryResult = NativeMethods.ClientGetLastResult(_handle, out int result);
+
+        ThrowIfFailed(queryResult, "연결 오류 조회");
+
+        return result;
+    }
+
+    public void Dispose()
+    {
+        if (_handle == 0)
+        {
+            return;
+        }
+
+        VerifyAccessAndLifetime();
+
+        // 네이티브 세션이 빌린 이벤트는 Destroy가 성공한 뒤 해제한다.
+        ThrowIfFailed(NativeMethods.ClientDestroy(_handle), "클라이언트 세션 해제");
+
+        _handle = 0;
+        _registration.Unregister(null);
+        ConnectionEvent = null;
+        _changed.Dispose();
+    }
+
+    private void VerifyAccessAndLifetime()
+    {
+        if (_ownerThreadId != Environment.CurrentManagedThreadId)
+        {
+            throw new InvalidOperationException(
+                "클라이언트 세션은 생성한 UI 스레드에서 호출해야 합니다.");
+        }
+
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
+    }
+
+    private static void ThrowIfFailed(int result, string operation)
+    {
+        if (result < 0)
+        {
+            throw new COMException($"{operation} 실패 (0x{result:X8})", result);
+        }
+    }
+}

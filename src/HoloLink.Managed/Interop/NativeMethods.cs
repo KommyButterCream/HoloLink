@@ -7,10 +7,17 @@ internal static partial class NativeMethods
 {
     private const string LibraryName = "HoloLink.Runtime.dll";
 
+    // =====================================================================
+    // Runtime ABI 버전
+    // =====================================================================
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_GetAbiVersion")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial uint GetAbiVersion();
 
+    // =====================================================================
+    // 서버 세션 생성 및 소멸
+    // =====================================================================
 
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerCreate")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -26,6 +33,10 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerDestroy(nint server);
 
+    // =====================================================================
+    // 서버 미리보기 화면 제어
+    // =====================================================================
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerResize")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerResize(nint server, int width, int height);
@@ -34,9 +45,17 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerFit(nint server);
 
+    // =====================================================================
+    // 서버 오류 조회
+    // =====================================================================
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetLastResult")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerGetLastResult(nint server, out int result);
+
+    // =====================================================================
+    // 서버 화면 캡처 및 공유 제어
+    // =====================================================================
 
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStartCapture")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
@@ -62,7 +81,47 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerStopCapture(nint server);
 
+    // =====================================================================
+    // 서버 캡처 상태 변경 처리
+    // =====================================================================
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerProcessCaptureEvent")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerProcessCaptureEvent(nint server, out ServerCaptureState state);
+
+    // =====================================================================
+    // 클라이언트 세션 생성 및 소멸
+    // =====================================================================
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientCreate")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientCreate(Microsoft.Win32.SafeHandles.SafeWaitHandle changed, out nint client);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientDestroy")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientDestroy(nint client);
+
+    // =====================================================================
+    // 클라이언트 연결 제어
+    // =====================================================================
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientConnect", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientConnect(nint client, string serverAddress, ushort port);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientDisconnect")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientDisconnect(nint client);
+
+    // =====================================================================
+    // 클라이언트 상태 및 오류 조회
+    // =====================================================================
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientProcessConnectionEvent")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientProcessConnectionEvent(nint client, out ClientConnectionState state);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientGetLastResult")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientGetLastResult(nint client, out int result);
 }

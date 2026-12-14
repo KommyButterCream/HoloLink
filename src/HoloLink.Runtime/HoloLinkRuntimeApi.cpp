@@ -1,5 +1,6 @@
 #include "HoloLinkRuntimeApi.h"
 #include "ServerSession.h"
+#include "ClientSession.h"
 
 #include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t
 #include <memory> // for std::make_unique
@@ -25,26 +26,25 @@ namespace
 		}
 	}
 
-	template <typename Action>
-	HRESULT InvokeServer(HoloLinkServerHandle server, Action&& action) noexcept
+	template <typename Session, typename Action>
+	HRESULT InvokeSession(Session* session, Action&& action) noexcept
 	{
 		// 유효한 객체에 대한 UI 스레드 호출만 내부 구현으로 전달
-		if (server == nullptr)
+		if (session == nullptr)
 		{
 			return E_POINTER;
 		}
 
 		return InvokeApi([&]() -> HRESULT
 			{
-				// ServerSession 을 생성한 UI 스레드에서만 해당 객체의 API 호출 확인
-				const HRESULT result = server->CheckAccess();
+				const HRESULT result = session->CheckAccess();
 
 				if (FAILED(result))
 				{
 					return result;
 				}
 
-				return action(*server);
+				return action(*session);
 			});
 	}
 }
@@ -53,7 +53,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 4U;
+	return 5U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -95,10 +95,7 @@ HoloLink_ServerCreate(
 
 			auto session = std::make_unique<HoloLink::ServerSession>(changed);
 
-			const HRESULT result = session->Create(
-				parent,
-				width,
-				height);
+			const HRESULT result = session->Create(parent, width, height);
 
 			if (FAILED(result))
 			{
@@ -121,7 +118,7 @@ HoloLink_ServerDestroy(HoloLinkServerHandle server) noexcept
 		return S_OK;
 	}
 
-	return InvokeServer(server, [](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [](HoloLink::ServerSession& session) -> HRESULT
 		{
 			const HRESULT result = session.Destroy();
 
@@ -143,7 +140,7 @@ HoloLink_ServerResize(
 	std::int32_t height) noexcept
 {
 	// 물리 픽셀 기준의 새 영상 영역 크기를 전달한다.
-	return InvokeServer(server, [&](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			return session.Resize(width, height);
 		});
@@ -154,7 +151,7 @@ HoloLink_ServerFit(
 	HoloLinkServerHandle server) noexcept
 {
 	// UI 스레드에서 화면 맞춤 요청을 전달한다.
-	return InvokeServer(server, [](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [](HoloLink::ServerSession& session) -> HRESULT
 		{
 			return session.Fit();
 		});
@@ -173,7 +170,7 @@ HoloLink_ServerGetLastResult(
 
 	*result = E_PENDING;
 
-	return InvokeServer(server, [&](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			*result = session.GetLastResult();
 
@@ -188,7 +185,7 @@ HoloLink_ServerStartCapture(
 	std::uint32_t targetFps) noexcept
 {
 	// 초기화 완료가 아닌 시작 요청 접수 결과를 반환한다.
-	return InvokeServer(server, [&](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			return session.StartCapture(outputIndex, targetFps);
 		});
@@ -210,9 +207,7 @@ HoloLink_ServerStartSharing(
 		return E_INVALIDARG;
 	}
 
-	return InvokeServer(
-		server,
-		[&](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			return session.StartCapture(
 				outputIndex,
@@ -235,9 +230,7 @@ HoloLink_ServerGetClientCount(
 
 	*clientCount = 0;
 
-	return InvokeServer(
-		server,
-		[&](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			*clientCount = session.GetClientCount();
 
@@ -250,7 +243,7 @@ HoloLink_ServerStopCapture(
 	HoloLinkServerHandle server) noexcept
 {
 	// UI 스레드를 기다리게 하지 않고 정지만 요청한다.
-	return InvokeServer(server, [](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [](HoloLink::ServerSession& session) -> HRESULT
 		{
 			session.StopCapture();
 			return S_OK;
@@ -270,9 +263,116 @@ HoloLink_ServerProcessCaptureEvent(
 
 	*state = HoloLinkCaptureState::Idle;
 
-	return InvokeServer(server, [&](HoloLink::ServerSession& session) -> HRESULT
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			*state = session.ProcessCaptureEvent();
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientCreate(HANDLE changed, HoloLinkClientHandle* client) noexcept
+{
+	// 관리 코드가 소유하는 이벤트를 빌려 클라이언트 세션을 생성한다.
+	if (client == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	*client = nullptr;
+
+	if (changed == nullptr || changed == INVALID_HANDLE_VALUE)
+	{
+		return E_INVALIDARG;
+	}
+
+	return InvokeApi([&]() -> HRESULT
+		{
+			auto session = std::make_unique<HoloLink::ClientSession>(changed);
+
+			*client = session.release();
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientDestroy(HoloLinkClientHandle client) noexcept
+{
+	// 네트워크 정리가 완료된 세션만 해제한다.
+	if (client == nullptr)
+	{
+		return S_OK;
+	}
+
+	return InvokeSession(client, [](HoloLink::ClientSession& session) -> HRESULT
+		{
+			const auto state = session.ProcessConnectionEvent();
+
+			if (state != HoloLinkConnectionState::Idle &&
+				state != HoloLinkConnectionState::Faulted)
+			{
+				return HRESULT_FROM_WIN32(ERROR_BUSY);
+			}
+
+			delete &session;
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientConnect(HoloLinkClientHandle client, const char* serverAddress, std::uint16_t port) noexcept
+{
+	// 연결 설정을 복사하고 비동기 접속을 시작한다.
+	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
+		{
+			return session.Connect(serverAddress, port);
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientDisconnect(HoloLinkClientHandle client) noexcept
+{
+	// 제어 스레드에 종료 요청을 전달한다.
+	return InvokeSession(client, [](HoloLink::ClientSession& session) -> HRESULT
+		{
+			session.Disconnect();
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientProcessConnectionEvent(HoloLinkClientHandle client, HoloLinkConnectionState* state) noexcept
+{
+	// 현재 연결 상태를 조회하고 종료된 제어 스레드를 정리한다.
+	if (state == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
+		{
+			*state = session.ProcessConnectionEvent();
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientGetLastResult(HoloLinkClientHandle client, HRESULT* result) noexcept
+{
+	// API 호출 성공 여부와 실제 연결 오류를 구분해 반환한다.
+	if (result == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
+		{
+			*result = session.GetLastResult();
+
 			return S_OK;
 		});
 }

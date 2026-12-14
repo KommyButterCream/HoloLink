@@ -54,6 +54,7 @@ public sealed class NativeServerSession : IDisposable
         get
         {
             VerifyAccessAndLifetime();
+
             return _window;
         }
     }
@@ -83,9 +84,7 @@ public sealed class NativeServerSession : IDisposable
     {
         VerifyAccessAndLifetime();
 
-        int queryResult = NativeMethods.ServerGetLastResult(
-            _handle,
-            out int result);
+        int queryResult = NativeMethods.ServerGetLastResult(_handle, out int result);
 
         ThrowIfFailed(queryResult, "미리보기 상태 조회");
 
