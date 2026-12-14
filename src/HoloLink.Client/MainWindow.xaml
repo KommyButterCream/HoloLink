@@ -1,7 +1,7 @@
 <Window x:Class="HoloLink.Client.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="HoloLink Client" Width="780" Height="480"
+        Title="HoloLink Client" Width="1024" Height="680"
         MinWidth="680" MinHeight="420" WindowStartupLocation="CenterScreen"
         Background="#1E1F22" Foreground="#F2F3F5"
         FontFamily="Segoe UI, Malgun Gothic" FontSize="14">
@@ -31,7 +31,13 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <TextBlock Text="HoloLink" FontSize="24" FontWeight="SemiBold" Margin="0,0,0,20"/>
+        <DockPanel Margin="0,0,0,20">
+            <Button DockPanel.Dock="Right" Content="화면 맞춤" Width="100"
+                    IsEnabled="{Binding CanFit}" Click="OnFitClick"/>
+            <TextBlock Text="HoloLink" FontSize="24" FontWeight="SemiBold"/>
+            <TextBlock Text="{Binding StatusText}" Margin="16,0,0,0"
+                       VerticalAlignment="Center" Foreground="#B5BAC1"/>
+        </DockPanel>
 
         <Grid Grid.Row="1" Margin="0,0,0,20" IsEnabled="{Binding CanEditEndpoint}">
             <Grid.ColumnDefinitions>
@@ -53,12 +59,8 @@
             </StackPanel>
         </Grid>
 
-        <!-- 영상 호스트 연결 전에는 수신 상태를 표시한다. -->
-        <Border Grid.Row="2" Background="#111214" CornerRadius="8"
-                BorderBrush="#35373C" BorderThickness="1">
-            <TextBlock Text="{Binding StatusText}" FontSize="18" Foreground="#B5BAC1"
-                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
-        </Border>
+        <Border x:Name="VideoContainer" Grid.Row="2" Background="#111214"
+                BorderBrush="#35373C" BorderThickness="1"/>
 
         <Grid Grid.Row="3" Margin="0,20,0,0">
             <Grid.ColumnDefinitions>

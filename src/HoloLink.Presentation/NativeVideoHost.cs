@@ -5,9 +5,63 @@ using HoloLink.Managed;
 
 namespace HoloLink.Presentation;
 
+public enum VideoHostRole
+{
+    Server,
+    Client
+}
+
 public sealed class NativeVideoHost : HwndHost
 {
+    private readonly VideoHostRole _role;
     private NativeServerSession? _server;
+    private NativeClientSession? _client;
+
+    public NativeVideoHost() : this(VideoHostRole.Server)
+    {
+    }
+
+    public NativeVideoHost(VideoHostRole role)
+    {
+        _role = role;
+    }
+
+    public event EventHandler? ConnectionChanged;
+
+    public void Connect(string address, ushort port)
+    {
+        GetClient().Connect(address, port);
+    }
+
+    public void Disconnect()
+    {
+        GetClient().Disconnect();
+    }
+
+    public ClientConnectionState ProcessConnectionEvent()
+    {
+        return GetClient().ProcessConnectionEvent();
+    }
+
+    private NativeClientSession GetClient()
+    {
+        VerifyAccess();
+
+        return _client ?? throw new InvalidOperationException("클라이언트 영상 창이 준비되지 않았습니다.");
+    }
+
+    private void OnConnectionEvent(object? sender, EventArgs e)
+    {
+        // 세션 해제 전에 예약된 알림이 새 세션에 전달되지 않도록 한다.
+        _ = Dispatcher.InvokeAsync(() =>
+        {
+            if (_client is not null && ReferenceEquals(sender, _client))
+            {
+                ConnectionChanged?.Invoke(this, EventArgs.Empty);
+            }
+        });
+    }
+
 
     private TaskCompletionSource? _stopCompletion;
 
@@ -101,7 +155,7 @@ public sealed class NativeVideoHost : HwndHost
         // HWND 생성과 Runtime 객체 생성은 WPF UI 스레드에서 수행
         VerifyAccess();
 
-        if (_server is not null)
+        if (_server is not null || _client is not null)
         {
             throw new InvalidOperationException(
              "영상 창이 이미 생성되어 있습니다.");
@@ -109,6 +163,15 @@ public sealed class NativeVideoHost : HwndHost
 
         try
         {
+            if (_role == VideoHostRole.Client)
+            {
+                _client = new NativeClientSession(hwndParent.Handle, 1, 1);
+                _client.ConnectionEvent += OnConnectionEvent;
+
+                // 구독 전에 도착한 알림은 창의 Loaded에서 현재 상태를 조회해 보완한다.
+                return new HandleRef(this, _client.WindowHandle);
+            }
+
             // 최초 레이아웃 전에는 임시 크기로 생성, 실제 배치는 WPF에 맡긴다.
             _server = new NativeServerSession(
                 hwndParent.Handle,
@@ -126,7 +189,7 @@ public sealed class NativeVideoHost : HwndHost
         catch
         {
             // 생성 후 반환 준비 과정에서 실패한 경우에도 소유 객체를 정리한다.
-            ReleaseServer();
+            ReleaseSession();
             throw;
         }
     }
@@ -135,7 +198,7 @@ public sealed class NativeVideoHost : HwndHost
     {
         // HWND 를 직접 파괴하지 않고 소유자인 Runtime을 통해 정리
         VerifyAccess();
-        ReleaseServer();
+        ReleaseSession();
     }
 
     protected override void Dispose(bool disposing)
@@ -144,7 +207,7 @@ public sealed class NativeVideoHost : HwndHost
         {
             VerifyAccess();
 
-            ReleaseServer();
+            ReleaseSession();
         }
 
         base.Dispose(disposing);
@@ -152,12 +215,20 @@ public sealed class NativeVideoHost : HwndHost
 
     public void Fit()
     {
+        if (_role == VideoHostRole.Client)
+        {
+            GetClient().Fit();
+            return;
+        }
+
         GetServer().Fit();
     }
 
     public int GetLastResult()
     {
-        return GetServer().GetLastResult();
+        return _role == VideoHostRole.Client
+            ? GetClient().GetLastResult()
+            : GetServer().GetLastResult();
     }
 
     private NativeServerSession GetServer()
@@ -168,8 +239,16 @@ public sealed class NativeVideoHost : HwndHost
                 "영상 창이 생성되지 않았거나 이미 해제되었습니다.");
     }
 
-    private void ReleaseServer()
+    private void ReleaseSession()
     {
+        if (_client is not null)
+        {
+            // 해제 실패 시 알림 구독과 세션 참조를 유지한다.
+            _client.Dispose();
+            _client.ConnectionEvent -= OnConnectionEvent;
+            _client = null;
+        }
+
         if (_server is null)
         {
             return;

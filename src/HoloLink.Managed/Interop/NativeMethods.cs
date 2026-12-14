@@ -95,11 +95,29 @@ internal static partial class NativeMethods
 
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientCreate")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int ClientCreate(Microsoft.Win32.SafeHandles.SafeWaitHandle changed, out nint client);
+    internal static partial int ClientCreate(
+        nint parent,
+        Microsoft.Win32.SafeHandles.SafeWaitHandle changed,
+        int width,
+        int height,
+        out nint client,
+        out nint window);
 
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientDestroy")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ClientDestroy(nint client);
+
+    // =====================================================================
+    // 클라이언트 영상 화면 제어
+    // =====================================================================
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientResize")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientResize(nint client, int width, int height);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientFit")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientFit(nint client);
 
     // =====================================================================
     // 클라이언트 연결 제어

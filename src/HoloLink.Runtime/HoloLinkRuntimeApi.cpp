@@ -53,7 +53,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 5U;
+	return 6U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -271,25 +271,52 @@ HoloLink_ServerProcessCaptureEvent(
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_ClientCreate(HANDLE changed, HoloLinkClientHandle* client) noexcept
+HoloLink_ClientCreate(
+	HWND parent,
+	HANDLE changed,
+	std::int32_t width,
+	std::int32_t height,
+	HoloLinkClientHandle* client,
+	HWND* window) noexcept
 {
-	// 관리 코드가 소유하는 이벤트를 빌려 클라이언트 세션을 생성한다.
-	if (client == nullptr)
+	// 실패 시 호출자에게 부분 생성된 객체나 HWND를 남기지 않는다.
+	if (client != nullptr)
+	{
+		*client = nullptr;
+	}
+
+	if (window != nullptr)
+	{
+		*window = nullptr;
+	}
+
+	if (client == nullptr || window == nullptr)
 	{
 		return E_POINTER;
 	}
 
-	*client = nullptr;
-
-	if (changed == nullptr || changed == INVALID_HANDLE_VALUE)
-	{
-		return E_INVALIDARG;
-	}
-
 	return InvokeApi([&]() -> HRESULT
 		{
+			if (!changed || changed == INVALID_HANDLE_VALUE || !IsWindow(parent) || width <= 0 || height <= 0)
+			{
+				return E_INVALIDARG;
+			}
+
+			if (GetWindowThreadProcessId(parent, nullptr) != GetCurrentThreadId())
+			{
+				return RPC_E_WRONG_THREAD;
+			}
+
 			auto session = std::make_unique<HoloLink::ClientSession>(changed);
 
+			const HRESULT result = session->Create(parent, width, height);
+
+			if (FAILED(result))
+			{
+				return result;
+			}
+
+			*window = session->GetWindow();
 			*client = session.release();
 
 			return S_OK;
@@ -317,6 +344,26 @@ HoloLink_ClientDestroy(HoloLinkClientHandle client) noexcept
 			delete &session;
 
 			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientResize(HoloLinkClientHandle client, std::int32_t width, std::int32_t height) noexcept
+{
+	// 물리 픽셀 기준의 새 영상 영역 크기를 전달한다.
+	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
+		{
+			return session.Resize(width, height);
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientFit(HoloLinkClientHandle client) noexcept
+{
+	// UI 스레드에서 화면 맞춤 요청을 전달한다.
+	return InvokeSession(client, [](HoloLink::ClientSession& session) -> HRESULT
+		{
+			return session.Fit();
 		});
 }
 

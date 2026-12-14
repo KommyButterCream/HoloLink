@@ -3,13 +3,14 @@ using System.Windows;
 using System.Windows.Threading;
 using HoloLink.Client.ViewModels;
 using HoloLink.Managed;
+using HoloLink.Presentation;
 
 namespace HoloLink.Client;
 
 public partial class MainWindow : Window
 {
     private readonly ClientMainViewModel _viewModel;
-    private NativeClientSession? _client;
+    private NativeVideoHost? _videoHost;
     private TaskCompletionSource? _disconnectCompletion;
     private bool _isClosing;
     private bool _closeCompleted;
@@ -27,11 +28,55 @@ public partial class MainWindow : Window
     {
         Loaded -= OnLoaded;
 
+        if (DesignerProperties.GetIsInDesignMode(this))
+        {
+            return;
+        }
+
+        var host = new NativeVideoHost(VideoHostRole.Client);
+        _videoHost = host;
+        host.Loaded += OnVideoHostLoaded;
+        host.ConnectionChanged += OnConnectionChanged;
+
         try
         {
-            _client = new NativeClientSession();
-            _client.ConnectionEvent += OnConnectionEvent;
+            VideoContainer.Child = host;
+        }
+        catch (Exception error)
+        {
+            _viewModel.ReportError(error);
+        }
+    }
+
+    private void OnVideoHostLoaded(object sender, RoutedEventArgs e)
+    {
+        if (_videoHost is null || !ReferenceEquals(sender, _videoHost))
+        {
+            return;
+        }
+
+        try
+        {
+            if (_videoHost.Handle == 0)
+            {
+                throw new InvalidOperationException("영상 창이 생성되지 않았습니다.");
+            }
+
+            RefreshConnectionState();
             _viewModel.SetReady(true);
+        }
+        catch (Exception error)
+        {
+            _viewModel.SetReady(false);
+            _viewModel.ReportError(error);
+        }
+    }
+
+    private void OnFitClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            _videoHost?.Fit();
         }
         catch (Exception error)
         {
@@ -41,12 +86,12 @@ public partial class MainWindow : Window
 
     private void Connect(string serverAddress, ushort port)
     {
-        if (_client is null)
+        if (_videoHost is null)
         {
             throw new InvalidOperationException("클라이언트 세션이 준비되지 않았습니다.");
         }
 
-        _client.Connect(serverAddress, port);
+        _videoHost.Connect(serverAddress, port);
         _viewModel.UpdateConnectionState(ClientConnectionState.Connecting, 0);
     }
 
@@ -58,20 +103,19 @@ public partial class MainWindow : Window
             return _disconnectCompletion.Task;
         }
 
-        if (_client is null ||
+        if (_videoHost is null ||
             _viewModel.ConnectionState is ClientConnectionState.Idle or ClientConnectionState.Faulted)
         {
             return Task.CompletedTask;
         }
 
-        var completion = new TaskCompletionSource(
-            TaskCreationOptions.RunContinuationsAsynchronously);
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
         _disconnectCompletion = completion;
 
         try
         {
-            _client.Disconnect();
+            _videoHost.Disconnect();
 
             // 이미 종료된 경우 새 이벤트가 오지 않으므로 현재 상태도 확인한다.
             RefreshConnectionState();
@@ -85,38 +129,35 @@ public partial class MainWindow : Window
         return completion.Task;
     }
 
-    private void OnConnectionEvent(object? sender, EventArgs e)
+    private void OnConnectionChanged(object? sender, EventArgs e)
     {
-        // ThreadPool에서 받은 알림을 UI 스레드로 전달한다.
-        _ = Dispatcher.InvokeAsync(() =>
-        {
-            if (_client is null || !ReferenceEquals(sender, _client))
-            {
-                return;
-            }
-
-            try
-            {
-                RefreshConnectionState();
-            }
-            catch (Exception error)
-            {
-                _viewModel.ReportError(error);
-                _disconnectCompletion?.TrySetException(error);
-                _disconnectCompletion = null;
-            }
-        });
-    }
-
-    private void RefreshConnectionState()
-    {
-        if (_client is null)
+        // 호스트가 이미 UI 스레드로 전환했다.
+        if (_videoHost is null || !ReferenceEquals(sender, _videoHost))
         {
             return;
         }
 
-        var state = _client.ProcessConnectionEvent();
-        int result = state == ClientConnectionState.Faulted ? _client.GetLastResult() : 0;
+        try
+        {
+            RefreshConnectionState();
+        }
+        catch (Exception error)
+        {
+            _viewModel.ReportError(error);
+            _disconnectCompletion?.TrySetException(error);
+            _disconnectCompletion = null;
+        }
+    }
+
+    private void RefreshConnectionState()
+    {
+        if (_videoHost is null)
+        {
+            return;
+        }
+
+        var state = _videoHost.ProcessConnectionEvent();
+        int result = state == ClientConnectionState.Faulted ? _videoHost.GetLastResult() : 0;
 
         _viewModel.UpdateConnectionState(state, result);
 
@@ -127,16 +168,19 @@ public partial class MainWindow : Window
         }
     }
 
-    private void ReleaseClient()
+    private void ReleaseVideoHost()
     {
-        if (_client is null)
+        if (_videoHost is null)
         {
             return;
         }
 
         // Dispose 성공 시 이벤트 구독도 해제된다. 실패 시 재시도할 수 있게 참조를 유지한다.
-        _client.Dispose();
-        _client = null;
+        _videoHost.Dispose();
+        _videoHost.Loaded -= OnVideoHostLoaded;
+        _videoHost.ConnectionChanged -= OnConnectionChanged;
+        VideoContainer.Child = null;
+        _videoHost = null;
         _viewModel.SetReady(false);
     }
 
@@ -164,7 +208,7 @@ public partial class MainWindow : Window
             // 동기 완료되더라도 첫 Closing 호출이 반환된 뒤 Close를 다시 호출한다.
             await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
             await DisconnectAsync();
-            ReleaseClient();
+            ReleaseVideoHost();
 
             _closeCompleted = true;
             Close();

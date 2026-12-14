@@ -145,13 +145,37 @@ extern "C"
 	// 클라이언트 세션 생성 및 소멸
 	// =====================================================================
 
+	// 클라이언트 세션 API는 세션을 생성한 UI 스레드에서 호출하며 해제 후 핸들을 재사용하지 않는다.
 	// changed는 호출자가 Destroy 완료까지 유지하는 자동 리셋 이벤트다.
+	// 부모 HWND의 UI 스레드에서 생성한다. 크기는 1 이상의 물리 픽셀이다.
+	// 성공 시 client는 소유 핸들, window는 빌린 자식 HWND이며 실패 시 둘 다 nullptr이다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_ClientCreate(HANDLE changed, HoloLinkClientHandle* client) noexcept;
+		HoloLink_ClientCreate(
+			HWND parent,
+			HANDLE changed,
+			std::int32_t width,
+			std::int32_t height,
+			HoloLinkClientHandle* client,
+			HWND* window) noexcept;
 
 	// 연결 종료가 완료된 세션을 해제한다. nullptr은 허용한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ClientDestroy(HoloLinkClientHandle client) noexcept;
+
+	// =====================================================================
+	// 클라이언트 영상 화면 제어
+	// =====================================================================
+
+	// 최소화 중에는 0 크기를 허용하며 물리 픽셀 단위로 적용한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ClientResize(
+			HoloLinkClientHandle client,
+			std::int32_t width,
+			std::int32_t height) noexcept;
+
+	// 화면 맞춤을 요청한다. 반환은 실제 표시 완료를 뜻하지 않는다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ClientFit(HoloLinkClientHandle client) noexcept;
 
 	// =====================================================================
 	// 클라이언트 연결 제어

@@ -217,9 +217,6 @@ namespace HoloLink
         // 영상 출력
         // =====================================================================
 
-        // UI가 작업 시작 전에 기록한다. 영상 호스트 연결 전에는 수신 전용 경로를 유지한다.
-        bool m_hasViewer = false;
-
         std::atomic<ControlRequest> m_control = ControlRequest::Stop;
         std::atomic<bool> m_fitPending = false;
         std::atomic<bool> m_destroyViewerPending = false;

@@ -55,7 +55,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     public string StatusText => ConnectionState switch
     {
         ClientConnectionState.Idle => "연결 대기",
-        ClientConnectionState.Connecting => "서버 연결 중…",
+        ClientConnectionState.Connecting => "연결 및 첫 영상 대기 중…",
         ClientConnectionState.Connected => "연결됨",
         ClientConnectionState.Disconnecting => "연결 종료 중…",
         ClientConnectionState.Faulted => "연결 오류",
@@ -70,6 +70,9 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         ClientConnectionState.Faulted => "다시 연결",
         _ => "서버 연결"
     };
+
+    public bool CanFit =>
+        _isReady && !_isClosing && ConnectionState == ClientConnectionState.Connected;
 
     public bool CanEditEndpoint =>
         _isReady && !_isClosing &&
@@ -90,7 +93,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     public void UpdateConnectionState(ClientConnectionState state, int result)
     {
         ErrorMessage = state == ClientConnectionState.Faulted
-            ? $"서버 연결 오류 (0x{result:X8})"
+            ? $"연결 또는 영상 처리 오류 (0x{result:X8})"
             : string.Empty;
 
         if (ConnectionState == state)
@@ -150,6 +153,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
 
     private void NotifyAvailabilityChanged()
     {
+        OnPropertyChanged(nameof(CanFit));
         OnPropertyChanged(nameof(CanEditEndpoint));
         ToggleConnectionCommand.NotifyCanExecuteChanged();
     }

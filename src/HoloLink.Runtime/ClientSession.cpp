@@ -175,6 +175,11 @@ namespace HoloLink
             return renderResult;
         }
 
+        if (GetWindow() == nullptr)
+        {
+            return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
+        }
+
         try
         {
             IOCPNetwork::ClientOptions options{};
@@ -188,7 +193,6 @@ namespace HoloLink
             options.network.maxPendingJobs = 1024;
             options.network.maxPendingPacketBytes = 32 * 1024 * 1024;
 
-            m_hasViewer = GetWindow() != nullptr;
             m_control.store(ControlRequest::Idle);
             m_fitPending.store(false);
             m_connectionResult.store(S_OK);
@@ -522,11 +526,7 @@ namespace HoloLink
     HRESULT ClientSession::StartDecoder(ConnectionRun& run)
     {
         // 디코딩 스레드가 시작되기 전에 콜백과 실행 컨텍스트를 확정한다.
-        if (m_hasViewer)
-        {
-            run.decoder.SetFrameCallback(&ClientSession::OnDecodedFrame, &run);
-        }
-
+        run.decoder.SetFrameCallback(&ClientSession::OnDecodedFrame, &run);
         run.decoder.SetErrorCallback(&ClientSession::OnDecoderError, &run);
 
         if (!run.decoder.StartDecodeThread())
@@ -631,11 +631,6 @@ namespace HoloLink
             return false;
         }
 
-        if (!m_hasViewer)
-        {
-            MarkConnected();
-        }
-
         return true;
     }
 
@@ -708,7 +703,7 @@ namespace HoloLink
             return;
         }
 
-        if (!failed && 
+        if (!failed &&
             info.m_reason == D3D11ImageView::FrameReturnReason::Copied &&
             run.fitOnCopy && self.IsReceiving())
         {

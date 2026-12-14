@@ -20,10 +20,11 @@ public sealed class NativeClientSession : IDisposable
     private readonly RegisteredWaitHandle _registration;
 
     private nint _handle;
+    private nint _window;
 
     public event EventHandler? ConnectionEvent;
 
-    public NativeClientSession()
+    public NativeClientSession(nint parent, int width, int height)
     {
         try
         {
@@ -34,7 +35,8 @@ public sealed class NativeClientSession : IDisposable
                 _changed, (_, _) => ConnectionEvent?.Invoke(this, EventArgs.Empty),
                 null, Timeout.Infinite, false);
 
-            int result = NativeMethods.ClientCreate(_changed.SafeWaitHandle, out _handle);
+            int result = NativeMethods.ClientCreate(
+                parent, _changed.SafeWaitHandle, width, height, out _handle, out _window);
 
             ThrowIfFailed(result, "클라이언트 세션 생성");
         }
@@ -44,6 +46,35 @@ public sealed class NativeClientSession : IDisposable
             _changed.Dispose();
             throw;
         }
+    }
+
+    // 빌린 HWND 이며 호출자가 직접 DestroyWindow를 호출하면 안된다.
+    public nint WindowHandle
+    {
+        get
+        {
+            VerifyAccessAndLifetime();
+
+            return _window;
+        }
+    }
+
+    public void Resize(int width, int height)
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.ClientResize(_handle, width, height);
+
+        ThrowIfFailed(result, "영상 크기 변경");
+    }
+
+    public void Fit()
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.ClientFit(_handle);
+
+        ThrowIfFailed(result, "화면 맞춤");
     }
 
     public void Connect(string serverAddress, ushort port)
@@ -63,6 +94,7 @@ public sealed class NativeClientSession : IDisposable
         }
 
         int result = NativeMethods.ClientConnect(_handle, serverAddress, port);
+
         ThrowIfFailed(result, "서버 연결 요청");
     }
 
@@ -108,6 +140,7 @@ public sealed class NativeClientSession : IDisposable
         ThrowIfFailed(NativeMethods.ClientDestroy(_handle), "클라이언트 세션 해제");
 
         _handle = 0;
+        _window = 0;
         _registration.Unregister(null);
         ConnectionEvent = null;
         _changed.Dispose();
