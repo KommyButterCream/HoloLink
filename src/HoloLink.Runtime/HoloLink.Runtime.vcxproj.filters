@@ -1,59 +1,63 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
-    <Filter Include="소스 파일">
-      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
-      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    <Filter Include="Common">
+      <UniqueIdentifier>{B1B86E96-1A6C-46FB-B0AE-D3F2E879CEDC}</UniqueIdentifier>
     </Filter>
-    <Filter Include="헤더 파일">
-      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
-      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    <Filter Include="Server">
+      <UniqueIdentifier>{2EF278C9-3674-423A-A41C-05FE2CDC2B6A}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Client">
+      <UniqueIdentifier>{9F6C29F1-728F-40E9-A79F-9B1BD5B30296}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Protocol">
+      <UniqueIdentifier>{46D3522D-8D23-4637-8FF2-7C03F77C78E9}</UniqueIdentifier>
     </Filter>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="HoloLinkRuntimeApi.h">
-      <Filter>헤더 파일</Filter>
+      <Filter>Common</Filter>
     </ClInclude>
-    <ClCompile Include="HoloLinkRuntimeApi.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
     <ClInclude Include="ServerSession.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="StreamProtocol.h">
-      <Filter>헤더 파일</Filter>
+      <Filter>Server</Filter>
     </ClInclude>
     <ClInclude Include="StreamingServer.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="FrameAssembler.h">
-      <Filter>헤더 파일</Filter>
-    </ClInclude>
-    <ClInclude Include="StreamingClient.h">
-      <Filter>헤더 파일</Filter>
+      <Filter>Server</Filter>
     </ClInclude>
     <ClInclude Include="ClientSession.h">
-      <Filter>헤더 파일</Filter>
+      <Filter>Client</Filter>
+    </ClInclude>
+    <ClInclude Include="StreamingClient.h">
+      <Filter>Client</Filter>
+    </ClInclude>
+    <ClInclude Include="FrameAssembler.h">
+      <Filter>Client</Filter>
+    </ClInclude>
+    <ClInclude Include="StreamProtocol.h">
+      <Filter>Protocol</Filter>
     </ClInclude>
   </ItemGroup>
   <ItemGroup>
-    <ClCompile Include="ServerSession.cpp">
-      <Filter>소스 파일</Filter>
+    <ClCompile Include="HoloLinkRuntimeApi.cpp">
+      <Filter>Common</Filter>
     </ClCompile>
-    <ClCompile Include="StreamProtocol.cpp">
-      <Filter>소스 파일</Filter>
+    <ClCompile Include="ServerSession.cpp">
+      <Filter>Server</Filter>
     </ClCompile>
     <ClCompile Include="StreamingServer.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
-    <ClCompile Include="FrameAssembler.cpp">
-      <Filter>소스 파일</Filter>
-    </ClCompile>
-    <ClCompile Include="StreamingClient.cpp">
-      <Filter>소스 파일</Filter>
+      <Filter>Server</Filter>
     </ClCompile>
     <ClCompile Include="ClientSession.cpp">
-      <Filter>소스 파일</Filter>
+      <Filter>Client</Filter>
+    </ClCompile>
+    <ClCompile Include="StreamingClient.cpp">
+      <Filter>Client</Filter>
+    </ClCompile>
+    <ClCompile Include="FrameAssembler.cpp">
+      <Filter>Client</Filter>
+    </ClCompile>
+    <ClCompile Include="StreamProtocol.cpp">
+      <Filter>Protocol</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>
