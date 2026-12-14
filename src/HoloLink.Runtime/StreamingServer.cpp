@@ -212,6 +212,12 @@ namespace HoloLink
         m_keyFrameRequestCallback = std::move(callback);
     }
 
+    void StreamingServer::SetClientCountChangedCallback(std::function<void()> callback)
+    {
+        // 서버 시작 전에 접속자 수 변경 알림을 등록한다.
+        m_clientCountChangedCallback = std::move(callback);
+    }
+
     std::size_t StreamingServer::GetClientCount() const
     {
         // 영상 수신 준비 중인 연결도 포함한다.
@@ -235,6 +241,11 @@ namespace HoloLink
             m_clients.push_back(Client{ id, ClientState::AwaitingReady });
         }
 
+        if (m_clientCountChangedCallback)
+        {
+            m_clientCountChangedCallback();
+        }
+
         if (!SendStreamInfo(id))
         {
             DisconnectClient(id);
@@ -245,12 +256,22 @@ namespace HoloLink
     {
         // 연결 슬롯이 재사용되어도 종료된 세대의 항목만 제거한다.
         const auto id = session.GetConnectionId();
-        std::lock_guard<std::mutex> lock(m_clientsMutex);
 
-        std::erase_if(m_clients, [id](const Client& client)
+        std::size_t removed = 0;
+
         {
-            return client.id == id;
-        });
+            std::lock_guard<std::mutex> lock(m_clientsMutex);
+
+            removed = std::erase_if(m_clients, [id](const Client& client)
+                {
+                    return client.id == id;
+                });
+        }
+
+        if (removed != 0 && m_clientCountChangedCallback)
+        {
+            m_clientCountChangedCallback();
+        }
     }
 
     void StreamingServer::OnStreamReady(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet)

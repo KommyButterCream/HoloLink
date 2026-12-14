@@ -123,6 +123,45 @@ public sealed class NativePreviewSession : IDisposable
         ThrowIfFailed(result, "캡처 시작 요청");
     }
 
+    public void StartSharing(uint outputIndex, uint targetFps, string bindAddress, ushort port)
+    {
+        VerifyAccessAndLifetime();
+
+        ArgumentException.ThrowIfNullOrWhiteSpace(bindAddress);
+
+        if (bindAddress.Contains('\0'))
+        {
+            throw new ArgumentException(
+                "IP 주소에 잘못된 문자가 포함되어 있습니다.",
+                nameof(bindAddress));
+        }
+
+        if (port == 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(port));
+        }
+
+        int result = NativeMethods.PreviewStartSharing(
+            _handle,
+            outputIndex,
+            targetFps,
+            bindAddress,
+            port);
+
+        ThrowIfFailed(result, "화면 공유 시작 요청");
+    }
+
+    public uint GetClientCount()
+    {
+        VerifyAccessAndLifetime();
+
+        int result = NativeMethods.PreviewGetClientCount(_handle, out uint clientCount);
+
+        ThrowIfFailed(result, "연결 수 조회");
+
+        return clientCount;
+    }
+
     public void StopCapture()
     {
         VerifyAccessAndLifetime();

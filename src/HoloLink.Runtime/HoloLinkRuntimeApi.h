@@ -10,7 +10,7 @@
 
 #include <Windows.h>
 
-#include <cstdint> // for std::int32_t, std::uint32_t
+#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t
 
 #ifdef HOLOLINK_RUNTIME_EXPORTS
 #define HOLOLINK_RUNTIME_API __declspec(dllexport)
@@ -81,6 +81,21 @@ extern "C"
 			HoloLinkPreviewHandle preview,
 			std::uint32_t outputIndex,
 			std::uint32_t targetFps) noexcept;
+
+	// 주소는 UTF-8 형식의 IPv4 문자열이며 호출 중 Runtime이 복사한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_PreviewStartSharing(
+			HoloLinkPreviewHandle preview,
+			std::uint32_t outputIndex,
+			std::uint32_t targetFps,
+			const char* bindAddress,
+			std::uint16_t port) noexcept;
+
+	// 접속 준비 중인 연결을 포함한 현재 클라이언트 수를 조회한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_PreviewGetClientCount(
+			HoloLinkPreviewHandle preview,
+			std::uint32_t* clientCount) noexcept;
 
 	// 신규 제출을 중단하고 비동기 정지를 요청한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl

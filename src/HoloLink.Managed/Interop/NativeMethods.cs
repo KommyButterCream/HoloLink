@@ -45,6 +45,19 @@ internal static partial class NativeMethods
         uint outputIndex,
         uint targetFps);
 
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewStartSharing", StringMarshalling = StringMarshalling.Utf8)]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewStartSharing(
+        nint preview,
+        uint outputIndex,
+        uint targetFps,
+        string bindAddress,
+        ushort port);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewGetClientCount")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int PreviewGetClientCount(nint preview, out uint clientCount);
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewStopCapture")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int PreviewStopCapture(nint preview);

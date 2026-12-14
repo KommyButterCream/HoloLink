@@ -10,7 +10,7 @@
 
 #include <dxgi.h>   // for DXGI_ADAPTER_DESC
 #include <atomic>   // for std::atomic
-#include <cstdint>  // for std::int32_t, std::uint32_t, std::uint64_t
+#include <cstdint>  // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <memory>   // for std::unique_ptr
 #include <mutex>    // for std::mutex
 #include <thread>   // for std::jthread
@@ -48,12 +48,17 @@ namespace HoloLink
         [[nodiscard]] HRESULT Fit() noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
+        [[nodiscard]] std::uint32_t GetClientCount() const;
 
         // =====================================================================
         // 캡처 제어
         // =====================================================================
 
-        [[nodiscard]] HRESULT StartCapture(std::uint32_t outputIndex, std::uint32_t targetFps);
+        [[nodiscard]] HRESULT StartCapture(
+            std::uint32_t outputIndex,
+            std::uint32_t targetFps,
+            const char* bindAddress = nullptr,
+            std::uint16_t port = 0);
 
         void StopCapture();
 
@@ -79,6 +84,9 @@ namespace HoloLink
             // 선언 역순으로 파괴되므로 캡처 엔진보다 device가 오래 유지된다.
             D3D11RenderEngine captureEngine;
             D3D11DuplicateEngine capture;
+
+            // 서버 설정은 제어 스레드 시작 전에 확정한다.
+            IOCPNetwork::ServerOptions serverOptions{};
 
             // 인코더의 마지막 출력 콜백까지 서버와 스트림 정보를 유지한다.
             Protocol::StreamInfo streamInfo{};
@@ -133,8 +141,8 @@ namespace HoloLink
         [[nodiscard]] HRESULT InitializeCapture(CaptureRun& run, const CaptureConfig& config);
         [[nodiscard]] HRESULT InitializeEncoder(CaptureRun& run, const CaptureConfig& config);
         [[nodiscard]] HRESULT RegisterCapturePool(CaptureRun& run);
-        [[nodiscard]] HRESULT StartCaptureThreads(CaptureRun& run);
-
+        [[nodiscard]] HRESULT StartStreamingServer(CaptureRun& run, const CaptureConfig& config);
+        [[nodiscard]] HRESULT StartCaptureThreads(CaptureRun& run, const CaptureConfig& config);
         // =====================================================================
         // 캡처 및 인코더 종료
         // =====================================================================
@@ -209,6 +217,9 @@ namespace HoloLink
 
         std::uint64_t m_viewerPoolGeneration = 0;
         bool m_firstFrame = true;
+
+        // 공유를 시작할 때마다 이전 스트림과 구분되는 세대를 발급한다.
+        std::uint64_t m_nextStreamEpoch = 0;
 
         // 첫 실패를 보존하며 제어·렌더 스레드에서도 기록할 수 있다.
         std::atomic<HRESULT> m_captureResult = S_OK;

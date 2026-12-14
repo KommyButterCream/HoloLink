@@ -53,6 +53,7 @@ namespace HoloLink
         [[nodiscard]] bool BroadcastFrame(const Protocol::EncodedFrameView& frame) noexcept;
         [[nodiscard]] bool ConsumeKeyFrameRequest() noexcept;
         void SetKeyFrameRequestCallback(std::function<void()> callback);
+        void SetClientCountChangedCallback(std::function<void()> callback);
         [[nodiscard]] std::size_t GetClientCount() const;
 
     private:
@@ -108,8 +109,9 @@ namespace HoloLink
         // 여러 클라이언트의 IDR 요청을 하나로 합친다.
         std::atomic<bool> m_keyFrameRequested = false;
 
-        // 실행 중에는 변경하지 않으며 스트림 준비 완료 시 제어 스레드를 깨운다.
+        // 실행 중에는 변경하지 않는 Runtime 알림 콜백
         std::function<void()> m_keyFrameRequestCallback;
+        std::function<void()> m_clientCountChangedCallback;
 
         // =====================================================================
         // 브로드캐스트 작업 공간 / 네트워크 엔진

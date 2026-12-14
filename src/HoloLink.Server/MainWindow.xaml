@@ -7,28 +7,66 @@
         MinWidth="1200"
         MinHeight="800"
         Background="#1E1F22">
+
+    <Window.Resources>
+        <Style x:Key="ServerSettingInput" TargetType="TextBox">
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Padding" Value="8,4"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Background" Value="#1E1F22"/>
+            <Setter Property="Foreground" Value="#F2F3F5"/>
+            <Setter Property="CaretBrush" Value="White"/>
+            <Setter Property="BorderBrush" Value="#404249"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Style.Triggers>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.55"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+    </Window.Resources>
+
     <Grid Margin="16">
+
         <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="*"/>
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <Grid Margin="0,0,0,16">
+        <!-- 공유 상태 및 제어 -->
+        <Grid Grid.Row="0"
+              Margin="0,0,0,16">
+
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
             <StackPanel VerticalAlignment="Center">
-                <TextBlock Text="화면 캡처"
+
+                <TextBlock Text="화면 공유"
                            FontSize="24"
                            FontWeight="SemiBold"
                            Foreground="#F2F3F5"/>
-                <TextBlock Margin="0,6,0,0"
-                           Text="{Binding StatusText}"
-                           FontSize="14"
-                           Foreground="#B5BAC1"/>
+
+                <StackPanel Orientation="Horizontal"
+                            Margin="0,6,0,0">
+
+                    <TextBlock Text="{Binding StatusText}"
+                               FontSize="14"
+                               Foreground="#B5BAC1"/>
+
+                    <TextBlock Text=" · "
+                               FontSize="14"
+                               Foreground="#80848E"/>
+
+                    <TextBlock Text="{Binding ClientCountText}"
+                               FontSize="14"
+                               Foreground="#B5BAC1"/>
+
+                </StackPanel>
             </StackPanel>
 
             <Button Grid.Column="1"
@@ -37,6 +75,7 @@
                     VerticalAlignment="Center"
                     Content="{Binding ActionText}"
                     Command="{Binding ToggleCaptureCommand}">
+
                 <Button.Style>
                     <Style TargetType="Button">
                         <Setter Property="Background" Value="#5865F2"/>
@@ -44,40 +83,86 @@
                         <Setter Property="BorderThickness" Value="0"/>
                         <Setter Property="FontSize" Value="14"/>
                         <Setter Property="FontWeight" Value="SemiBold"/>
+
                         <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsCapturing}" Value="True">
+                            <DataTrigger Binding="{Binding IsCapturing}"
+                                         Value="True">
                                 <Setter Property="Background" Value="#4E5058"/>
                             </DataTrigger>
+
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter Property="Opacity" Value="0.5"/>
                             </Trigger>
                         </Style.Triggers>
                     </Style>
                 </Button.Style>
+
             </Button>
         </Grid>
 
+        <!-- 서버 설정 -->
+        <Border Grid.Row="1"
+                Background="#2B2D31"
+                CornerRadius="6"
+                Padding="14"
+                Margin="0,0,0,16">
+
+            <StackPanel Orientation="Horizontal"
+                        IsEnabled="{Binding CanEditSettings}">
+
+                <TextBlock Text="서버 IP"
+                           VerticalAlignment="Center"
+                           Foreground="#DBDEE1"
+                           FontSize="14"
+                           Margin="0,0,10,0"/>
+
+                <TextBox Width="180"
+                         MaxLength="15"
+                         Style="{StaticResource ServerSettingInput}"
+                         Text="{Binding BindAddress, UpdateSourceTrigger=PropertyChanged}"/>
+
+                <TextBlock Text="Port"
+                           VerticalAlignment="Center"
+                           Foreground="#DBDEE1"
+                           FontSize="14"
+                           Margin="24,0,10,0"/>
+
+                <TextBox Width="100"
+                         MaxLength="5"
+                         Style="{StaticResource ServerSettingInput}"
+                         Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}"/>
+
+            </StackPanel>
+        </Border>
+
+        <!-- 영상 출력 영역 -->
         <Border x:Name="VideoContainer"
-                Grid.Row="1"
+                Grid.Row="2"
                 Background="Black"
                 BorderBrush="#313338"
                 BorderThickness="1"/>
 
-        <TextBlock Grid.Row="2"
+        <!-- 오류 메시지 -->
+        <TextBlock Grid.Row="3"
                    Margin="0,12,0,0"
                    Text="{Binding ErrorMessage}"
                    TextWrapping="Wrap"
                    Foreground="#F28B82">
+
             <TextBlock.Style>
                 <Style TargetType="TextBlock">
                     <Setter Property="Visibility" Value="Visible"/>
+
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding ErrorMessage}" Value="">
+                        <DataTrigger Binding="{Binding ErrorMessage}"
+                                     Value="">
                             <Setter Property="Visibility" Value="Collapsed"/>
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
             </TextBlock.Style>
+
         </TextBlock>
+
     </Grid>
 </Window>

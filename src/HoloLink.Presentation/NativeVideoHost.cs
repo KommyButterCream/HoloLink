@@ -13,13 +13,23 @@ public sealed class NativeVideoHost : HwndHost
 
     public PreviewCaptureState CaptureState { get; private set; } = PreviewCaptureState.Idle;
 
+    public uint ClientCount { get; private set; }
     public event EventHandler? CaptureStateChanged;
 
     public void StartCapture(uint outputIndex = 0, uint targetFps = 60)
     {
         VerifyAccess();
         GetPreview().StartCapture(outputIndex, targetFps);
-        SetCaptureState(PreviewCaptureState.Starting);
+        SetCaptureState(PreviewCaptureState.Starting, 0);
+    }
+
+    public void StartSharing(string bindAddress, ushort port, uint outputIndex = 0, uint targetFps = 60)
+    {
+        VerifyAccess();
+
+        GetPreview().StartSharing(outputIndex, targetFps, bindAddress, port);
+
+        SetCaptureState(PreviewCaptureState.Starting, 0);
     }
 
     public Task StopCaptureAsync()
@@ -41,7 +51,7 @@ public sealed class NativeVideoHost : HwndHost
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _stopCompletion = completion;
 
-        SetCaptureState(PreviewCaptureState.Stopping);
+        SetCaptureState(PreviewCaptureState.Stopping, ClientCount);
 
         return completion.Task;
     }
@@ -59,6 +69,8 @@ public sealed class NativeVideoHost : HwndHost
             }
 
             var state = _preview.ProcessCaptureEvent();
+            uint clientCount = state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted
+                               ? 0U : _preview.GetClientCount();
 
             if (state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
             {
@@ -66,18 +78,20 @@ public sealed class NativeVideoHost : HwndHost
                 _stopCompletion = null;
             }
 
-            SetCaptureState(state);
+            SetCaptureState(state, clientCount);
         });
     }
 
-    private void SetCaptureState(PreviewCaptureState state)
+    private void SetCaptureState(PreviewCaptureState state, uint clientCount)
     {
-        if (CaptureState == state)
+        if (CaptureState == state && ClientCount == clientCount)
         {
             return;
         }
 
         CaptureState = state;
+        ClientCount = clientCount;
+
         CaptureStateChanged?.Invoke(this, EventArgs.Empty);
     }
 

@@ -18,7 +18,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _viewModel = new ServerMainViewModel(StartCapture, StopCaptureAsync);
+        _viewModel = new ServerMainViewModel(StartSharing, StopCaptureAsync);
         DataContext = _viewModel;
         Loaded += OnLoaded;
     }
@@ -103,10 +103,10 @@ public partial class MainWindow : Window
             return;
         }
 
-        _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult());
+        _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult(), _videoHost.ClientCount);
     }
 
-    private void StartCapture()
+    private void StartSharing(string bindAddress, ushort port)
     {
         if (_videoHost is null)
         {
@@ -114,7 +114,7 @@ public partial class MainWindow : Window
         }
 
         // 현재는 기본 출력의 60FPS 캡처로 고정한다.
-        _videoHost.StartCapture(outputIndex: 0, targetFps: 60);
+        _videoHost.StartSharing(bindAddress, port, outputIndex: 0, targetFps: 60);
     }
 
     private Task StopCaptureAsync()

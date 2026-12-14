@@ -1,6 +1,7 @@
 #include "HoloLinkRuntimeApi.h"
 #include "PreviewSession.h"
 
+#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t
 #include <memory> // for std::make_unique
 #include <new>    // for std::bad_alloc
 
@@ -52,7 +53,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 2U;
+	return 3U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -190,6 +191,57 @@ HoloLink_PreviewStartCapture(
 	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
 		{
 			return session.StartCapture(outputIndex, targetFps);
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewStartSharing(
+	HoloLinkPreviewHandle preview,
+	std::uint32_t outputIndex,
+	std::uint32_t targetFps,
+	const char* bindAddress,
+	std::uint16_t port) noexcept
+{
+	// 화면 공유 요청에는 유효한 주소와 포트가 필요하다.
+	if (bindAddress == nullptr ||
+		*bindAddress == '\0' ||
+		port == 0)
+	{
+		return E_INVALIDARG;
+	}
+
+	return InvokePreview(
+		preview,
+		[&](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			return session.StartCapture(
+				outputIndex,
+				targetFps,
+				bindAddress,
+				port);
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_PreviewGetClientCount(
+	HoloLinkPreviewHandle preview,
+	std::uint32_t* clientCount) noexcept
+{
+	// 조회 실패 시에도 출력값을 초기화한다.
+	if (clientCount == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	*clientCount = 0;
+
+	return InvokePreview(
+		preview,
+		[&](HoloLink::PreviewSession& session) -> HRESULT
+		{
+			*clientCount = session.GetClientCount();
+
+			return S_OK;
 		});
 }
 
