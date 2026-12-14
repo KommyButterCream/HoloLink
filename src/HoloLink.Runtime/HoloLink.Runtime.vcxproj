@@ -147,8 +147,10 @@
     </Manifest>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="ClientSession.cpp" />
     <ClCompile Include="FrameAssembler.cpp" />
     <ClCompile Include="ServerSession.cpp" />
+    <ClInclude Include="ClientSession.h" />
     <ClInclude Include="FrameAssembler.h" />
     <ClInclude Include="HoloLinkRuntimeApi.h" />
     <ClCompile Include="HoloLinkRuntimeApi.cpp" />

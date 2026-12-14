@@ -36,6 +36,16 @@ enum class HoloLinkCaptureState : std::uint32_t
 	Faulted
 };
 
+// UI에 표시할 클라이언트 연결 상태
+enum class HoloLinkConnectionState : std::uint32_t
+{
+	Idle,
+	Connecting,
+	Connected,
+	Disconnecting,
+	Faulted
+};
+
 extern "C"
 {
 	// 아래 미리보기 API는 생성한 UI 스레드에서 호출하며, 해제 후 핸들을 재사용하지 않는다.
