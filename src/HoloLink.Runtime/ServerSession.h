@@ -93,7 +93,7 @@ namespace HoloLink
             StreamingServer server;
 
             // 네트워크에 전달하는 영상 프레임의 순번
-            std::uint64_t nextStreamFrameId = 0;
+            std::uint64_t nextStreamFrameId = Protocol::InvalidFrameId;
 
             // 인코딩 전용 장치와 H.264 인코더
             D3D11RenderEngine encodeEngine;
@@ -219,7 +219,7 @@ namespace HoloLink
         bool m_firstFrame = true;
 
         // 공유를 시작할 때마다 이전 스트림과 구분되는 세대를 발급한다.
-        std::uint64_t m_nextStreamEpoch = 0;
+        std::uint64_t m_nextStreamEpoch = Protocol::InvalidEpoch;
 
         // 첫 실패를 보존하며 제어·렌더 스레드에서도 기록할 수 있다.
         std::atomic<HRESULT> m_captureResult = S_OK;

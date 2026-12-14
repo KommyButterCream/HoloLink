@@ -47,7 +47,7 @@ namespace HoloLink::Protocol
     bool IsValidStreamInfo(const StreamInfo& info) noexcept
     {
         // NV12 변환을 위해 가로와 세로 모두 짝수여야 한다.
-        return info.codec == VideoCodec::H264 && info.epoch != 0 &&
+        return info.codec == VideoCodec::H264 && info.epoch != InvalidEpoch &&
             info.width > 0 && info.width <= MaxWidth && info.width % 2U == 0 &&
             info.height > 0 && info.height <= MaxHeight && info.height % 2U == 0 &&
             info.fps > 0 && info.fps <= MaxFps;
@@ -102,19 +102,19 @@ namespace HoloLink::Protocol
     {
         // 디코더 준비를 완료한 스트림 세대를 기록한다.
         return destination.size() == StreamReadyBytes && 
-            epoch != 0 &&
-            WriteUnsigned(destination, epoch) && 
+            epoch != InvalidEpoch &&
+            WriteUnsigned(destination, epoch) &&
             destination.empty();
     }
 
     bool ReadStreamReady(std::span<const std::byte> source, std::uint64_t& epoch) noexcept
     {
         // 현재 스트림과의 일치 여부는 서버가 확인한다.
-        std::uint64_t result = 0;
+        std::uint64_t result = InvalidEpoch;
 
         if (source.size() != StreamReadyBytes || 
             !ReadUnsigned(source, result) ||
-            result == 0 || 
+            result == InvalidEpoch ||
             !source.empty())
         {
             return false;
@@ -159,7 +159,7 @@ namespace HoloLink::Protocol
         // 송신 패킷에 헤더와 해당 청크의 압축 데이터를 직접 기록한다.
         FrameChunkLayout layout{};
 
-        if (frame.epoch == 0 || frame.frameId == 0 ||
+        if (frame.epoch == InvalidEpoch || frame.frameId == InvalidFrameId ||
             !TryGetFrameChunkLayout(frame.data.size(), chunkIndex, layout) ||
             destination.size() != FrameChunkHeaderBytes + layout.dataBytes)
         {
@@ -205,7 +205,7 @@ namespace HoloLink::Protocol
 
         FrameChunkLayout layout{};
 
-        if (result.epoch == 0 || result.frameId == 0 ||
+        if (result.epoch == InvalidEpoch || result.frameId == InvalidFrameId ||
             (flags & ~FrameIdrFlag) != 0 ||
             !TryGetFrameChunkLayout(result.frameBytes, result.chunkIndex, layout) ||
             result.chunkCount != layout.chunkCount ||

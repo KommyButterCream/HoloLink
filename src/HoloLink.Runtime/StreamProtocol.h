@@ -22,6 +22,9 @@ namespace HoloLink::Protocol
         H264 = 1
     };
 
+    inline constexpr std::uint64_t InvalidEpoch = 0;
+    inline constexpr std::uint64_t InvalidFrameId = 0;
+
     inline constexpr std::uint32_t FrameIdrFlag = 1U;
 
     // =====================================================================
@@ -57,7 +60,7 @@ namespace HoloLink::Protocol
     struct StreamInfo
     {
         VideoCodec codec = VideoCodec::H264;
-        std::uint64_t epoch = 0; // 공유를 시작할 때마다 새로 발급하며 0은 무효다.
+        std::uint64_t epoch = InvalidEpoch; // 공유를 시작할 때마다 새로 발급하며 0은 무효다.
         std::uint32_t width = 0;
         std::uint32_t height = 0;
         std::uint32_t fps = 0;
@@ -65,8 +68,8 @@ namespace HoloLink::Protocol
 
     struct EncodedFrameView
     {
-        std::uint64_t epoch = 0;
-        std::uint64_t frameId = 0;
+        std::uint64_t epoch = InvalidEpoch;
+        std::uint64_t frameId = InvalidFrameId;
         bool isIdr = false;
 
         // 인코더 출력 콜백이 끝나기 전에 송신 패킷에 복사한다.
@@ -86,8 +89,8 @@ namespace HoloLink::Protocol
 
     struct FrameChunkView
     {
-        std::uint64_t epoch = 0;
-        std::uint64_t frameId = 0;
+        std::uint64_t epoch = InvalidEpoch;
+        std::uint64_t frameId = InvalidFrameId;
         std::uint32_t frameBytes = 0;
         std::uint32_t chunkIndex = 0;
         std::uint32_t chunkCount = 0;

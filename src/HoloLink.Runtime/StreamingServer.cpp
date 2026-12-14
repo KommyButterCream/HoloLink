@@ -69,7 +69,7 @@ namespace HoloLink
     IOCPNetwork::StartResult StreamingServer::Start(const IOCPNetwork::ServerOptions& options, const Protocol::StreamInfo& streamInfo)
     {
         // 첫 접속 콜백이 실행되기 전에 스트림 정보와 작업 공간을 준비한다.
-        if (m_streamInfo.epoch != 0)
+        if (m_streamInfo.epoch != Protocol::InvalidEpoch)
         {
             return { IOCPNetwork::StartError::AlreadyRunning };
         }
@@ -143,9 +143,9 @@ namespace HoloLink
     bool StreamingServer::BroadcastFrame(const Protocol::EncodedFrameView& frame) noexcept
     {
         // 송신 대상을 선정하고 한 번 구성한 영상 패킷을 각 연결에 공유한다.
-        if (m_streamInfo.epoch == 0 ||
+        if (m_streamInfo.epoch == Protocol::InvalidEpoch ||
             frame.epoch != m_streamInfo.epoch ||
-            frame.frameId == 0 ||
+            frame.frameId == Protocol::InvalidFrameId ||
             frame.data.empty() ||
             frame.data.size() > Protocol::MaxFrameBytes)
         {
@@ -279,7 +279,7 @@ namespace HoloLink
         // 현재 스트림의 준비 완료 응답을 확인하고 IDR 송신을 요청한다.
         const auto id = session.GetConnectionId();
 
-        std::uint64_t epoch = 0;
+        std::uint64_t epoch = Protocol::InvalidEpoch;
 
         if (!Protocol::ReadStreamReady(
             packet.View().payload,

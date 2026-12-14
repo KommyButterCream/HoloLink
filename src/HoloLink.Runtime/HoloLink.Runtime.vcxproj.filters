@@ -26,6 +26,9 @@
     <ClInclude Include="StreamingServer.h">
       <Filter>헤더 파일</Filter>
     </ClInclude>
+    <ClInclude Include="FrameAssembler.h">
+      <Filter>헤더 파일</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="ServerSession.cpp">
@@ -35,6 +38,9 @@
       <Filter>소스 파일</Filter>
     </ClCompile>
     <ClCompile Include="StreamingServer.cpp">
+      <Filter>소스 파일</Filter>
+    </ClCompile>
+    <ClCompile Include="FrameAssembler.cpp">
       <Filter>소스 파일</Filter>
     </ClCompile>
   </ItemGroup>

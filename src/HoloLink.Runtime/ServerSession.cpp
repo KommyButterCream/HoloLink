@@ -572,7 +572,7 @@ namespace HoloLink
             return S_OK;
         }
 
-        if (++m_nextStreamEpoch == 0)
+        if (++m_nextStreamEpoch == Protocol::InvalidEpoch)
         {
             ++m_nextStreamEpoch;
         }
@@ -971,7 +971,7 @@ namespace HoloLink
         auto& run = *m_run;
 
         // 서버가 시작되기 전에는 인코딩 결과를 소비하지 않는다.
-        if (run.streamInfo.epoch == 0)
+        if (run.streamInfo.epoch == Protocol::InvalidEpoch)
         {
             return S_OK;
         }
