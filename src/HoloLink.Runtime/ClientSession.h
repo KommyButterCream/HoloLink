@@ -4,7 +4,9 @@
 #include "StreamingClient.h"
 #include "StreamProtocol.h"
 
+#include "D3D11Engine/Core/D3D11RenderEngine.h"
 #include "D3D11ImageView/D3D11ImageView/ImageView.h"
+#include "NVCodec/NvDecode/D3D11NvDecoder.h"
 
 #include <atomic>   // for std::atomic
 #include <cstdint>  // for std::int32_t, std::uint16_t
@@ -62,16 +64,39 @@ namespace HoloLink
 
     private:
         // =====================================================================
+        // 연결 실행 리소스
+        // =====================================================================
+
+        struct ConnectionRun
+        {
+            D3D11RenderEngine decodeEngine;
+            D3D11NvDecoder decoder;
+            StreamingClient client;
+        };
+
+        // =====================================================================
         // 제어 스레드
         // =====================================================================
 
         void RunConnection(IOCPNetwork::ClientOptions options) noexcept;
 
-        [[nodiscard]] StreamingClient::Callbacks CreateCallbacks();
+        [[nodiscard]] StreamingClient::Callbacks CreateCallbacks(ConnectionRun& run);
 
         void WaitForStopRequest() const noexcept;
 
         void RequestStop(HRESULT result = S_OK) noexcept;
+
+        // =====================================================================
+        // 디코더 초기화 및 종료
+        // =====================================================================
+
+        [[nodiscard]] static HRESULT InitializeDecodeEngine(D3D11RenderEngine& engine);
+
+        [[nodiscard]] HRESULT InitializeDecoder(ConnectionRun& run);
+
+        [[nodiscard]] HRESULT StartDecoder(ConnectionRun& run);
+
+        void ShutdownConnection(ConnectionRun& run);
 
         // =====================================================================
         // 스트리밍 콜백
@@ -79,9 +104,15 @@ namespace HoloLink
 
         [[nodiscard]] bool OnStreamInfo(const Protocol::StreamInfo& info) noexcept;
 
-        [[nodiscard]] bool OnEncodedFrame(const Protocol::EncodedFrameView& frame) noexcept;
+        [[nodiscard]] bool OnEncodedFrame(ConnectionRun& run, const Protocol::EncodedFrameView& frame) noexcept;
 
         void OnDisconnected(IOCPNetwork::DisconnectInfo info) noexcept;
+
+        // =====================================================================
+        // NVDecoder 콜백
+        // =====================================================================
+
+        static void OnDecoderError(NvDecErrorCode errorCode, void* userData) noexcept;
 
         // =====================================================================
         // ImageView 콜백
@@ -96,6 +127,8 @@ namespace HoloLink
         [[nodiscard]] static HRESULT ToStartHResult(IOCPNetwork::StartResult result) noexcept;
 
         [[nodiscard]] static HRESULT ToDisconnectHResult(IOCPNetwork::DisconnectInfo info) noexcept;
+
+        [[nodiscard]] static HRESULT ToDecoderHResult(const NvDecErrorInfo& error) noexcept;
 
         void CompleteConnection() noexcept;
 

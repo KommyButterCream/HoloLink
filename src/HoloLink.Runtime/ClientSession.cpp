@@ -1,6 +1,8 @@
 #include "ClientSession.h"
 
-#include <cstdint>   // for std::int32_t, std::uint16_t
+#include <d3d11_1.h> // for ID3D11Device1
+
+#include <cstdint>   // for std::int32_t, std::uint8_t, std::uint16_t
 #include <exception> // for std::terminate
 #include <new>       // for std::bad_alloc
 #include <thread>    // for std::jthread
@@ -257,18 +259,40 @@ namespace HoloLink
 
     void ClientSession::RunConnection(IOCPNetwork::ClientOptions options) noexcept
     {
-        // 네트워크 리소스의 생성부터 종료까지 제어 스레드에서 관리한다.
+        // 디코더를 먼저 준비하고 네트워크 수신을 시작한다.
         try
         {
-            StreamingClient client;
+            ConnectionRun run;
 
-            if (m_state.load() == HoloLinkConnectionState::Connecting)
-            {
-                const auto result = client.Start(options, CreateCallbacks());
-
-                if (!result)
+            auto isConnecting = [this]() noexcept
                 {
-                    RequestStop(ToStartHResult(result));
+                    return m_state.load() == HoloLinkConnectionState::Connecting;
+                };
+
+            HRESULT result = S_OK;
+
+            if (isConnecting())
+            {
+                result = InitializeDecodeEngine(run.decodeEngine);
+            }
+
+            if (SUCCEEDED(result) && isConnecting())
+            {
+                result = InitializeDecoder(run);
+            }
+
+            if (SUCCEEDED(result) && isConnecting())
+            {
+                result = StartDecoder(run);
+            }
+
+            if (SUCCEEDED(result) && isConnecting())
+            {
+                const auto startResult = run.client.Start(options, CreateCallbacks(run));
+
+                if (!startResult)
+                {
+                    result = ToStartHResult(startResult);
                 }
                 else
                 {
@@ -276,12 +300,12 @@ namespace HoloLink
                 }
             }
 
-            const auto stopResult = client.Stop();
-
-            if (stopResult == IOCPNetwork::StopResult::InvalidCallContext)
+            if (FAILED(result))
             {
-                std::terminate();
+                RequestStop(result);
             }
+
+            ShutdownConnection(run);
         }
         catch (const std::bad_alloc&)
         {
@@ -295,9 +319,9 @@ namespace HoloLink
         CompleteConnection();
     }
 
-    StreamingClient::Callbacks ClientSession::CreateCallbacks()
+    StreamingClient::Callbacks ClientSession::CreateCallbacks(ConnectionRun& run)
     {
-        // 네트워크에서 발생하는 스트리밍 이벤트를 현재 세션에 연결한다.
+        // 네트워크 콜백과 현재 연결의 디코더를 연결한다.
         StreamingClient::Callbacks callbacks{};
 
         callbacks.streamInfo =
@@ -307,9 +331,9 @@ namespace HoloLink
             };
 
         callbacks.frame =
-            [this](const Protocol::EncodedFrameView& frame)
+            [this, &run](const Protocol::EncodedFrameView& frame)
             {
-                return OnEncodedFrame(frame);
+                return OnEncodedFrame(run, frame);
             };
 
         callbacks.disconnected =
@@ -359,17 +383,101 @@ namespace HoloLink
         }
     }
 
+    HRESULT ClientSession::InitializeDecodeEngine(D3D11RenderEngine& engine)
+    {
+        // CUDA Interop에 사용할 디코더 전용 D3D11 장치를 초기화한다.
+        RenderEngineConfig config{};
+
+        config.initDebugLayer = false;
+        config.initD3D = true;
+        config.initD2D = false;
+        config.initFontManager = false;
+
+        if (!engine.SetImmediateContextGateEnabled(true))
+        {
+            return E_FAIL;
+        }
+
+        if (!engine.Initialize(config))
+        {
+            return E_FAIL;
+        }
+
+        if (engine.GetD3DDevice() == nullptr)
+        {
+            return E_POINTER;
+        }
+
+        return S_OK;
+    }
+
+    HRESULT ClientSession::InitializeDecoder(ConnectionRun& run)
+    {
+        // 디코더 입력 큐와 Legacy 공유 출력 텍스처 설정을 준비한다.
+        NvDecConfig config{};
+
+        config.inputQueueDepth = 8;
+        config.initialPacketCapacity = 512 * 1024;
+        config.maxPacketSize = Protocol::MaxFrameBytes;
+
+        config.outputSlotCount = 8;
+
+        config.sharedOutputTextureMode = true;
+        config.sharedOutputKeyedMutex = true;
+
+        config.maxOutputLagFrames = 3;
+        config.maxDecodeSurfaces = 20;
+
+        if (!run.decoder.Initialize(
+            run.decodeEngine.GetD3DDevice(),
+            config,
+            run.decodeEngine.GetImmediateContextGate()))
+        {
+            return ToDecoderHResult(run.decoder.GetLastErrorInfo());
+        }
+
+        return S_OK;
+    }
+
+    HRESULT ClientSession::StartDecoder(ConnectionRun& run)
+    {
+        // 디코딩 스레드가 시작되기 전에 오류 콜백을 등록한다.
+        run.decoder.SetErrorCallback(&ClientSession::OnDecoderError, this);
+
+        if (!run.decoder.StartDecodeThread())
+        {
+            return ToDecoderHResult(run.decoder.GetLastErrorInfo());
+        }
+
+        return S_OK;
+    }
+
+    void ClientSession::ShutdownConnection(ConnectionRun& run)
+    {
+        // 네트워크 입력을 차단한 후 디코더 워커와 GPU 리소스를 정리한다.
+        const auto result = run.client.Stop();
+
+        if (result == IOCPNetwork::StopResult::InvalidCallContext)
+        {
+            std::terminate();
+        }
+
+        run.decoder.StopDecodeThread();
+
+        run.decoder.Destroy();
+    }
+
     bool ClientSession::OnStreamInfo(const Protocol::StreamInfo& info) noexcept
     {
-        // 연결 종료 중에는 새로운 스트림의 수신 준비를 시작하지 않는다.
+        // 디코더가 준비된 연결에서 지원하는 스트림만 승인한다.
         if (m_state.load() != HoloLinkConnectionState::Connecting)
         {
             return false;
         }
 
-        if (!Protocol::IsValidStreamInfo(info))
+        if (info.codec != Protocol::VideoCodec::H264)
         {
-            RequestStop(HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+            RequestStop(HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED));
 
             return false;
         }
@@ -377,9 +485,9 @@ namespace HoloLink
         return true;
     }
 
-    bool ClientSession::OnEncodedFrame(const Protocol::EncodedFrameView& frame) noexcept
+    bool ClientSession::OnEncodedFrame(ConnectionRun& run, const Protocol::EncodedFrameView& frame) noexcept
     {
-        // 최초 IDR 프레임을 수신하면 영상 스트림 연결이 완료된 것으로 처리한다.
+        // 네트워크 수신 버퍼가 유효한 동안 디코더 입력 큐에 패킷을 제출한다.
         auto state = m_state.load();
 
         if (state != HoloLinkConnectionState::Connecting &&
@@ -388,20 +496,37 @@ namespace HoloLink
             return false;
         }
 
-        if (frame.data.empty())
+        if (frame.data.empty() || frame.data.size() > Protocol::MaxFrameBytes)
         {
             RequestStop(HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
 
             return false;
         }
 
+        if (state == HoloLinkConnectionState::Connecting && !frame.isIdr)
+        {
+            return true;
+        }
+
+        NvDecPacket packet{};
+
+        packet.data = reinterpret_cast<const std::uint8_t*>(frame.data.data());
+        packet.size = frame.data.size();
+        packet.timestamp = frame.frameId;
+
+        if (!run.decoder.EnqueuePacket(packet))
+        {
+            const HRESULT result = run.decoder.IsFaulted()
+                ? ToDecoderHResult(run.decoder.GetLastErrorInfo())
+                : HRESULT_FROM_WIN32(ERROR_BUSY);
+
+            RequestStop(result);
+
+            return false;
+        }
+
         if (state == HoloLinkConnectionState::Connecting)
         {
-            if (!frame.isIdr)
-            {
-                return true;
-            }
-
             if (!m_state.compare_exchange_strong(state, HoloLinkConnectionState::Connected))
             {
                 return false;
@@ -419,6 +544,35 @@ namespace HoloLink
     {
         // 연결 종료 원인을 기록하고 제어 스레드에 정리를 요청한다.
         RequestStop(ToDisconnectHResult(info));
+    }
+
+    void ClientSession::OnDecoderError(NvDecErrorCode errorCode, void* userData) noexcept
+    {
+        // 일시적인 출력 부족은 허용하고 복구할 수 없는 디코더 오류만 종료한다.
+        auto& self = *static_cast<ClientSession*>(userData);
+
+        switch (errorCode)
+        {
+        case NvDecErrorCode::None:
+        case NvDecErrorCode::OutputUnavailable:
+        case NvDecErrorCode::OutputNotConsumed:
+            return;
+
+        case NvDecErrorCode::ParseFailed:
+            self.RequestStop(
+                HRESULT_FROM_WIN32(ERROR_INVALID_DATA));
+
+            return;
+
+        case NvDecErrorCode::DecodeFailed:
+        case NvDecErrorCode::DisplayFailed:
+        case NvDecErrorCode::ReconfigureFailed:
+        case NvDecErrorCode::DecoderFaulted:
+        default:
+            self.RequestStop(E_FAIL);
+
+            return;
+        }
     }
 
     void ClientSession::OnRenderError(void* userData, HRESULT result) noexcept
@@ -509,6 +663,33 @@ namespace HoloLink
         case IOCPNetwork::DisconnectReason::ServiceException:
             return E_FAIL;
 
+        default:
+            return E_FAIL;
+        }
+    }
+
+    HRESULT ClientSession::ToDecoderHResult(const NvDecErrorInfo& error) noexcept
+    {
+        // 네이티브 HRESULT가 존재하면 원본 오류를 우선 반환한다.
+        if (FAILED(error.nativeHResult))
+        {
+            return static_cast<HRESULT>(error.nativeHResult);
+        }
+
+        switch (error.code)
+        {
+        case NvDecErrorCode::ParseFailed:
+            return HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+
+        case NvDecErrorCode::OutputUnavailable:
+        case NvDecErrorCode::OutputNotConsumed:
+            return HRESULT_FROM_WIN32(ERROR_BUSY);
+
+        case NvDecErrorCode::None:
+        case NvDecErrorCode::DecodeFailed:
+        case NvDecErrorCode::DisplayFailed:
+        case NvDecErrorCode::ReconfigureFailed:
+        case NvDecErrorCode::DecoderFaulted:
         default:
             return E_FAIL;
         }
