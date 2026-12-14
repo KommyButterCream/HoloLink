@@ -153,8 +153,10 @@
     <ClInclude Include="HoloLinkRuntimeApi.h" />
     <ClCompile Include="HoloLinkRuntimeApi.cpp" />
     <ClInclude Include="ServerSession.h" />
+    <ClInclude Include="StreamingClient.h" />
     <ClInclude Include="StreamProtocol.h" />
     <ClInclude Include="StreamingServer.h" />
+    <ClCompile Include="StreamingClient.cpp" />
     <ClCompile Include="StreamingServer.cpp" />
     <ClCompile Include="StreamProtocol.cpp" />
   </ItemGroup>
