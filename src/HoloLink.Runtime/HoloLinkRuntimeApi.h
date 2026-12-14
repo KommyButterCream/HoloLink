@@ -20,11 +20,11 @@
 
 namespace HoloLink
 {
-	class PreviewSession;
+	class ServerSession;
 }
 
 // 내부 객체의 주소만 전달하며 호출자는 내용을 접근하거나 직접 삭제하지 않는다.
-using HoloLinkPreviewHandle = HoloLink::PreviewSession*;
+using HoloLinkServerHandle = HoloLink::ServerSession*;
 
 // UI 가 표시할 캡쳐 작업의 진행 상태
 enum class HoloLinkCaptureState : std::uint32_t
@@ -45,47 +45,47 @@ extern "C"
 
 	// changed는 호출자가 Destroy 완료까지 유지하는 자동 리셋 이벤트다.
 	// 부모 HWND의 UI 스레드에서 생성한다. 크기는 1 이상의 물리 픽셀이다.
-	// 성공 시 preview는 소유 핸들, window는 빌린 자식 HWND이며 실패 시 둘 다 nullptr이다.
+	// 성공 시 server는 소유 핸들, window는 빌린 자식 HWND이며 실패 시 둘 다 nullptr이다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewCreate(
+		HoloLink_ServerCreate(
 			HWND parent,
 			HANDLE changed,
 			std::int32_t width,
 			std::int32_t height,
-			HoloLinkPreviewHandle* preview,
+			HoloLinkServerHandle* server,
 			HWND* window) noexcept;
 
 	// 부모 창 파괴 전에 명시적으로 해제한다. 성공 시에만 핸들이 무효이며 nullptr은 허용한다.
 	// 캡처 작업이 남아 있으면 ERROR_BUSY를 반환하며 객체를 삭제하지 않는다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewDestroy(HoloLinkPreviewHandle preview) noexcept;
+		HoloLink_ServerDestroy(HoloLinkServerHandle server) noexcept;
 
 	// 최소화 중에는 0 크기를 허용하며 물리 픽셀 단위로 적용한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewResize(
-			HoloLinkPreviewHandle preview,
+		HoloLink_ServerResize(
+			HoloLinkServerHandle server,
 			std::int32_t width,
 			std::int32_t height) noexcept;
 
 	// 화면 맞춤을 요청한다. 반환은 실제 표시 완료를 뜻하지 않는다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewFit(HoloLinkPreviewHandle preview) noexcept;
+		HoloLink_ServerFit(HoloLinkServerHandle server) noexcept;
 
 	// 함수 반환값은 조회 성공 여부이고 result는 ImageView의 마지막 처리 결과다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewGetLastResult(HoloLinkPreviewHandle preview, HRESULT* result) noexcept;
+		HoloLink_ServerGetLastResult(HoloLinkServerHandle server, HRESULT* result) noexcept;
 
 	// 초기화 요청을 접수한다. 완료 상태는 상태 변경 이벤트로 확인한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewStartCapture(
-			HoloLinkPreviewHandle preview,
+		HoloLink_ServerStartCapture(
+			HoloLinkServerHandle server,
 			std::uint32_t outputIndex,
 			std::uint32_t targetFps) noexcept;
 
 	// 주소는 UTF-8 형식의 IPv4 문자열이며 호출 중 Runtime이 복사한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewStartSharing(
-			HoloLinkPreviewHandle preview,
+		HoloLink_ServerStartSharing(
+			HoloLinkServerHandle server,
 			std::uint32_t outputIndex,
 			std::uint32_t targetFps,
 			const char* bindAddress,
@@ -93,16 +93,16 @@ extern "C"
 
 	// 접속 준비 중인 연결을 포함한 현재 클라이언트 수를 조회한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewGetClientCount(
-			HoloLinkPreviewHandle preview,
+		HoloLink_ServerGetClientCount(
+			HoloLinkServerHandle server,
 			std::uint32_t* clientCount) noexcept;
 
 	// 신규 제출을 중단하고 비동기 정지를 요청한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewStopCapture(HoloLinkPreviewHandle preview) noexcept;
+		HoloLink_ServerStopCapture(HoloLinkServerHandle server) noexcept;
 
 	// 자동 리셋 이벤트가 신호되면 UI 스레드에서 최신 상태를 반영한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_PreviewProcessCaptureEvent(HoloLinkPreviewHandle preview, HoloLinkCaptureState* state) noexcept;
+		HoloLink_ServerProcessCaptureEvent(HoloLinkServerHandle server, HoloLinkCaptureState* state) noexcept;
 
 }

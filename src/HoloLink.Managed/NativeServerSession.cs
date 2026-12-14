@@ -3,7 +3,7 @@ using HoloLink.Managed.Interop;
 
 namespace HoloLink.Managed;
 
-public enum PreviewCaptureState : uint
+public enum ServerCaptureState : uint
 {
     Idle,
     Starting,
@@ -13,7 +13,7 @@ public enum PreviewCaptureState : uint
 }
 
 // 생성한 UI 스레드에서 사용하고 부모 HWND가 파괴되기 전에 Dispose한다.
-public sealed class NativePreviewSession : IDisposable
+public sealed class NativeServerSession : IDisposable
 {
     private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
 
@@ -24,7 +24,7 @@ public sealed class NativePreviewSession : IDisposable
     private nint _handle;
     private nint _window;
 
-    public NativePreviewSession(nint parent, int width, int height)
+    public NativeServerSession(nint parent, int width, int height)
     {
         RuntimeCompatibility.EnsureCompatible();
 
@@ -35,7 +35,7 @@ public sealed class NativePreviewSession : IDisposable
                 _changed, (_, _) => CaptureEvent?.Invoke(this, EventArgs.Empty),
                 null, Timeout.Infinite, false);
 
-            int result = NativeMethods.PreviewCreate(
+            int result = NativeMethods.ServerCreate(
                 parent, _changed.SafeWaitHandle, width, height, out _handle, out _window);
 
             ThrowIfFailed(result, "미리보기 생성");
@@ -62,7 +62,7 @@ public sealed class NativePreviewSession : IDisposable
     {
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.PreviewResize(
+        int result = NativeMethods.ServerResize(
             _handle,
             width,
             height);
@@ -74,7 +74,7 @@ public sealed class NativePreviewSession : IDisposable
     {
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.PreviewFit(_handle);
+        int result = NativeMethods.ServerFit(_handle);
 
         ThrowIfFailed(result, "화면 맞춤");
     }
@@ -83,7 +83,7 @@ public sealed class NativePreviewSession : IDisposable
     {
         VerifyAccessAndLifetime();
 
-        int queryResult = NativeMethods.PreviewGetLastResult(
+        int queryResult = NativeMethods.ServerGetLastResult(
             _handle,
             out int result);
 
@@ -101,7 +101,7 @@ public sealed class NativePreviewSession : IDisposable
 
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.PreviewDestroy(_handle);
+        int result = NativeMethods.ServerDestroy(_handle);
 
         ThrowIfFailed(result, "미리보기 해제");
 
@@ -115,7 +115,7 @@ public sealed class NativePreviewSession : IDisposable
     {
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.PreviewStartCapture(
+        int result = NativeMethods.ServerStartCapture(
             _handle,
             outputIndex,
             targetFps);
@@ -141,7 +141,7 @@ public sealed class NativePreviewSession : IDisposable
             throw new ArgumentOutOfRangeException(nameof(port));
         }
 
-        int result = NativeMethods.PreviewStartSharing(
+        int result = NativeMethods.ServerStartSharing(
             _handle,
             outputIndex,
             targetFps,
@@ -155,7 +155,7 @@ public sealed class NativePreviewSession : IDisposable
     {
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.PreviewGetClientCount(_handle, out uint clientCount);
+        int result = NativeMethods.ServerGetClientCount(_handle, out uint clientCount);
 
         ThrowIfFailed(result, "연결 수 조회");
 
@@ -166,18 +166,18 @@ public sealed class NativePreviewSession : IDisposable
     {
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.PreviewStopCapture(_handle);
+        int result = NativeMethods.ServerStopCapture(_handle);
 
         ThrowIfFailed(result, "캡처 정지 요청");
     }
 
-    public PreviewCaptureState ProcessCaptureEvent()
+    public ServerCaptureState ProcessCaptureEvent()
     {
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.PreviewProcessCaptureEvent(
+        int result = NativeMethods.ServerProcessCaptureEvent(
             _handle,
-            out PreviewCaptureState state);
+            out ServerCaptureState state);
 
         ThrowIfFailed(result, "캡처 처리");
 
@@ -194,7 +194,7 @@ public sealed class NativePreviewSession : IDisposable
 
         if (_handle == 0)
         {
-            throw new ObjectDisposedException(nameof(NativePreviewSession));
+            throw new ObjectDisposedException(nameof(NativeServerSession));
         }
     }
 

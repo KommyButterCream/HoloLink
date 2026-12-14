@@ -1,4 +1,4 @@
-#include "PreviewSession.h"
+#include "ServerSession.h"
 
 #include <d3d11_1.h>   // for ID3D11Device1
 #include <dxgi.h>      // for IDXGIDevice, IDXGIAdapter, DXGI_ADAPTER_DESC
@@ -19,13 +19,13 @@ static_assert(FRAME_POOL_MUTEX_KEY == NVENC_SHARED_INPUT_MUTEX_KEY);
 
 namespace HoloLink
 {
-	HRESULT PreviewSession::CheckAccess() const noexcept
+	HRESULT ServerSession::CheckAccess() const noexcept
 	{
 		// 미리보기 공개 API 호출을 생성한 UI 스레드에 한정한다.
 		return GetCurrentThreadId() == m_uiThreadId ? S_OK : RPC_E_WRONG_THREAD;
 	}
 
-    HRESULT PreviewSession::Create(
+    HRESULT ServerSession::Create(
         HWND parent,
         std::int32_t width,
         std::int32_t height)
@@ -44,12 +44,12 @@ namespace HoloLink
             static_cast<LONG>(height)
         };
 
-        const HRESULT result = m_viewer.SetRenderErrorCallback(&PreviewSession::OnRenderError, this);
+        const HRESULT result = m_viewer.SetRenderErrorCallback(&ServerSession::OnRenderError, this);
 
         return FAILED(result) ? result : m_viewer.Create(parent, bounds);
     }
 
-    HRESULT PreviewSession::Destroy() noexcept
+    HRESULT ServerSession::Destroy() noexcept
     {
         // 캡처와 모든 사용권의 정리가 끝나기 전에는 객체를 삭제하지 않는다.
         if (m_run)
@@ -60,7 +60,7 @@ namespace HoloLink
         return m_viewer.Destroy();
     }
 
-    HRESULT PreviewSession::Resize(std::int32_t width, std::int32_t height) noexcept
+    HRESULT ServerSession::Resize(std::int32_t width, std::int32_t height) noexcept
     {
         // 최소화 시 전달될 수 있는 빈 영역은 허용한다.
         if (width < 0 || height < 0)
@@ -79,19 +79,19 @@ namespace HoloLink
         return m_viewer.SetBounds(bounds);
     }
 
-    HRESULT PreviewSession::Fit() noexcept
+    HRESULT ServerSession::Fit() noexcept
     {
         // 현재 이미지가 영상 영역에 맞도록 카메라 조정을 요청한다.
         return m_viewer.FitImage();
     }
 
-    HWND PreviewSession::GetWindow() const noexcept
+    HWND ServerSession::GetWindow() const noexcept
     {
         // 영상 창의 소유권은 ImageView에 유지한다.
         return m_viewer.GetWindow();
     }
 
-    HRESULT PreviewSession::GetLastResult() const noexcept
+    HRESULT ServerSession::GetLastResult() const noexcept
     {
         // 렌더 스레드에서 발생한 비동기 오류도 포함해 조회한다.
         const HRESULT result = m_captureResult.load();
@@ -99,7 +99,7 @@ namespace HoloLink
         return FAILED(result) ? result : m_viewer.GetLastResult();
     }
 
-    std::uint32_t PreviewSession::GetClientCount() const
+    std::uint32_t ServerSession::GetClientCount() const
     {
         // 실행 객체가 없는 경우 연결된 클라이언트도 없다.
         if (!m_run)
@@ -110,7 +110,7 @@ namespace HoloLink
         return static_cast<std::uint32_t>(m_run->server.GetClientCount());
     }
 
-    HRESULT PreviewSession::StartCapture(
+    HRESULT ServerSession::StartCapture(
         std::uint32_t outputIndex,
         std::uint32_t targetFps,
         const char* bindAddress,
@@ -201,12 +201,12 @@ namespace HoloLink
         return S_OK;
     }
 
-    void PreviewSession::StopCapture()
+    void ServerSession::StopCapture()
     {
         RequestStop();
     }
 
-    void PreviewSession::RequestStop() noexcept
+    void ServerSession::RequestStop() noexcept
     {
         // 실제 종료는 제어 스레드에서 수행하고 호출자는 상태만 변경한다.
         auto current = m_phase.load();
@@ -224,7 +224,7 @@ namespace HoloLink
         }
     }
 
-    void PreviewSession::NotifyControlThread() noexcept
+    void ServerSession::NotifyControlThread() noexcept
     {
         // 대기 전에 발생한 요청도 유실되지 않도록 상태를 먼저 기록한다.
         m_controlWake.store(true);
@@ -232,7 +232,7 @@ namespace HoloLink
         m_controlWake.notify_one();
     }
 
-    void PreviewSession::WaitForControlRequests(CaptureRun& run)
+    void ServerSession::WaitForControlRequests(CaptureRun& run)
     {
         // 새로운 스레드를 추가하지 않고 정지 및 IDR 요청을 처리한다.
         while (m_phase.load() == WorkerPhase::Capturing)
@@ -266,7 +266,7 @@ namespace HoloLink
         }
     }
 
-    HRESULT PreviewSession::SubmitRequestedKeyFrame(CaptureRun& run)
+    HRESULT ServerSession::SubmitRequestedKeyFrame(CaptureRun& run)
     {
         // 호출자가 제출 잠금을 보유한 상태에서 최신 이미지를 IDR로 다시 제출한다.
         if (m_phase.load() != WorkerPhase::Capturing)
@@ -297,7 +297,7 @@ namespace HoloLink
         return result;
     }
 
-    void PreviewSession::RunCapture(CaptureRun& run, CaptureConfig config)
+    void ServerSession::RunCapture(CaptureRun& run, CaptureConfig config)
     {
         // 시작 실패와 정상 정지 모두 같은 순서로 자원을 정리한다.
         try
@@ -358,7 +358,7 @@ namespace HoloLink
         SetEvent(m_changed);
     }
 
-    HRESULT PreviewSession::GetAdapterDescription(const D3D11RenderEngine& engine, DXGI_ADAPTER_DESC& description) noexcept
+    HRESULT ServerSession::GetAdapterDescription(const D3D11RenderEngine& engine, DXGI_ADAPTER_DESC& description) noexcept
     {
         // 실제 생성된 D3D11 장치가 사용하는 GPU 정보를 조회한다.
         description = {};
@@ -389,7 +389,7 @@ namespace HoloLink
         return adapter->GetDesc(&description);
     }
 
-    HRESULT PreviewSession::InitializeRenderEngine(D3D11RenderEngine& engine)
+    HRESULT ServerSession::InitializeRenderEngine(D3D11RenderEngine& engine)
     {
         // 캡처와 인코딩에 필요한 D3D11 장치만 초기화한다.
         RenderEngineConfig config{};
@@ -412,7 +412,7 @@ namespace HoloLink
         return S_OK;
     }
 
-    HRESULT PreviewSession::InitializeCapture(CaptureRun& run, const CaptureConfig& config)
+    HRESULT ServerSession::InitializeCapture(CaptureRun& run, const CaptureConfig& config)
     {
         // 캡처 장치와 공유 텍스처를 먼저 준비한다.
         const HRESULT result = InitializeRenderEngine(run.captureEngine);
@@ -429,13 +429,13 @@ namespace HoloLink
             return FAILED(captureResult) ? captureResult : E_FAIL;
         }
 
-        run.capture.SetFrameCaptureCallback(&PreviewSession::OnFrameCaptured, this);
-        run.capture.SetCaptureEventCallback(&PreviewSession::OnCaptureError, this);
+        run.capture.SetFrameCaptureCallback(&ServerSession::OnFrameCaptured, this);
+        run.capture.SetCaptureEventCallback(&ServerSession::OnCaptureError, this);
 
         return S_OK;
     }
 
-    HRESULT PreviewSession::InitializeEncoder(CaptureRun& run, const CaptureConfig& config)
+    HRESULT ServerSession::InitializeEncoder(CaptureRun& run, const CaptureConfig& config)
     {
         // 인코딩 전용 장치의 호환성을 확인하고 캡처 출력에 맞춰 NVENC를 초기화한다.
         constexpr UINT NvidiaVendorId = 0x10DE;
@@ -503,14 +503,14 @@ namespace HoloLink
         }
 
         // 인코더가 입력 사용을 마치거나 출력 패킷 및 오류를 발생시키면 Runtime에 통지한다.
-        run.encoder.SetFrameReleaseCallback(&PreviewSession::OnEncodeFrameReleased, this);
-        run.encoder.SetEncodedPacketCallback(&PreviewSession::OnEncodedPacket, this);
-        run.encoder.SetErrorCallback(&PreviewSession::OnEncoderError, this);
+        run.encoder.SetFrameReleaseCallback(&ServerSession::OnEncodeFrameReleased, this);
+        run.encoder.SetEncodedPacketCallback(&ServerSession::OnEncodedPacket, this);
+        run.encoder.SetErrorCallback(&ServerSession::OnEncoderError, this);
 
         return S_OK;
     }
 
-    HRESULT PreviewSession::RegisterCapturePool(CaptureRun& run)
+    HRESULT ServerSession::RegisterCapturePool(CaptureRun& run)
     {
         // 같은 캡처 풀을 인코더와 미리보기 장치에 등록한다.
         const std::uint32_t count = run.capture.GetFramePoolCount();
@@ -559,12 +559,12 @@ namespace HoloLink
         // 미리보기 장치에서도 동일한 캡처 공유 텍스처를 연다.
         return m_viewer.RegisterTexturePool(
             viewerSlots,
-            &PreviewSession::OnPreviewFrameReturned,
+            &ServerSession::OnPreviewFrameReturned,
             this,
             m_viewerPoolGeneration);
     }
 
-    HRESULT PreviewSession::StartStreamingServer(CaptureRun& run, const CaptureConfig& config)
+    HRESULT ServerSession::StartStreamingServer(CaptureRun& run, const CaptureConfig& config)
     {
         // 포트가 지정되지 않은 실행은 기존 미리보기 기능만 사용한다.
         if (run.serverOptions.port == 0)
@@ -617,7 +617,7 @@ namespace HoloLink
         return S_OK;
     }
 
-    HRESULT PreviewSession::StartCaptureThreads(CaptureRun& run, const CaptureConfig& config)
+    HRESULT ServerSession::StartCaptureThreads(CaptureRun& run, const CaptureConfig& config)
     {
         // 첫 프레임 콜백 전에 인코더가 입력을 받을 수 있도록 준비한다.
         if (!run.encoder.StartEncodeThread())
@@ -654,9 +654,9 @@ namespace HoloLink
         return S_OK;
     }
 
-    void PreviewSession::OnFrameCaptured(void* userData) noexcept
+    void ServerSession::OnFrameCaptured(void* userData) noexcept
     {
-        auto& self = *static_cast<PreviewSession*>(userData);
+        auto& self = *static_cast<ServerSession*>(userData);
         const auto phase = self.m_phase.load();
 
         // StartThread가 반환되기 전에 첫 프레임이 발행될 수 있다.
@@ -684,20 +684,20 @@ namespace HoloLink
         }
     }
 
-    void PreviewSession::OnCaptureError(CaptureEventCode, HRESULT result, void* userData) noexcept
+    void ServerSession::OnCaptureError(CaptureEventCode, HRESULT result, void* userData) noexcept
     {
-        static_cast<PreviewSession*>(userData)->RecordCaptureError(result);
+        static_cast<ServerSession*>(userData)->RecordCaptureError(result);
     }
 
-    void PreviewSession::OnRenderError(void* userData, HRESULT result) noexcept
+    void ServerSession::OnRenderError(void* userData, HRESULT result) noexcept
     {
-        static_cast<PreviewSession*>(userData)->RecordCaptureError(result);
+        static_cast<ServerSession*>(userData)->RecordCaptureError(result);
     }
 
-    void PreviewSession::OnEncodeFrameReleased(const NvEncInputFrame& frame, void* userData) noexcept
+    void ServerSession::OnEncodeFrameReleased(const NvEncInputFrame& frame, void* userData) noexcept
     {
         // 인코더가 공유 입력 사용을 마치면 해당 캡처 사용권을 반납한다.
-        auto& self = *static_cast<PreviewSession*>(userData);
+        auto& self = *static_cast<ServerSession*>(userData);
 
         if (!self.ReleaseEncodeFrame(frame))
         {
@@ -712,10 +712,10 @@ namespace HoloLink
         }
     }
 
-    void PreviewSession::OnEncodedPacket(const NvEncPacket& packet, void* userData) noexcept
+    void ServerSession::OnEncodedPacket(const NvEncPacket& packet, void* userData) noexcept
     {
         // NVEncoder 완료 스레드에서 전달한 압축 패킷을 처리한다.
-        auto& self = *static_cast<PreviewSession*>(userData);
+        auto& self = *static_cast<ServerSession*>(userData);
 
         const HRESULT result = self.ProcessEncodedPacket(packet);
 
@@ -725,15 +725,15 @@ namespace HoloLink
         }
     }
 
-    void PreviewSession::OnEncoderError(NvEncErrorCode errorCode, void* userData) noexcept
+    void ServerSession::OnEncoderError(NvEncErrorCode errorCode, void* userData) noexcept
     {
         // 인코더의 치명적 오류를 Runtime 오류로 변환하여 종료를 요청한다.
-        auto& self = *static_cast<PreviewSession*>(userData);
+        auto& self = *static_cast<ServerSession*>(userData);
 
         self.RecordCaptureError(ToEncoderHResult(errorCode));
     }
 
-    HRESULT PreviewSession::SubmitLatestFrame()
+    HRESULT ServerSession::SubmitLatestFrame()
     {
         // 최신 캡처 프레임의 사용권을 확보해 인코더와 미리보기에 전달한다.
         FrameLease previewLease = m_run->capture.AcquireLatestFrame();
@@ -763,7 +763,7 @@ namespace HoloLink
         return SubmitImageViewFrame(std::move(previewLease));
     }
 
-    HRESULT PreviewSession::SubmitEncodeFrame(const FrameLease& previewLease)
+    HRESULT ServerSession::SubmitEncodeFrame(const FrameLease& previewLease)
     {
         // 인코더용 사용권을 확보하고 공유 입력 프레임을 제출한다.
         NvEncInputFrame inputFrame{};
@@ -795,7 +795,7 @@ namespace HoloLink
         return m_phase.load() == WorkerPhase::Stopping ? S_FALSE : E_UNEXPECTED;
     }
 
-    HRESULT PreviewSession::SubmitImageViewFrame(FrameLease previewLease)
+    HRESULT ServerSession::SubmitImageViewFrame(FrameLease previewLease)
     {
         // 미리보기 사용권을 보관하고 등록된 공유 슬롯의 식별 정보를 제출한다.
         const std::int32_t slotId = previewLease.GetSlotId();
@@ -855,7 +855,7 @@ namespace HoloLink
         return S_OK;
     }
 
-    HRESULT PreviewSession::PrepareEncodeFrame(const FrameLease& previewLease, NvEncInputFrame& inputFrame)
+    HRESULT ServerSession::PrepareEncodeFrame(const FrameLease& previewLease, NvEncInputFrame& inputFrame)
     {
         // 미리보기와 동일한 캡처 프레임의 독립적인 인코더 사용권을 확보한다.
         inputFrame = {};
@@ -921,7 +921,7 @@ namespace HoloLink
         return S_OK;
     }
 
-    bool PreviewSession::ReleaseEncodeFrame(const NvEncInputFrame& inputFrame) noexcept
+    bool ServerSession::ReleaseEncodeFrame(const NvEncInputFrame& inputFrame) noexcept
     {
         // 제출 당시의 슬롯과 토큰을 확인한 뒤 인코더 사용권만 반납한다.
         if (inputFrame.sourceSlotId < 0 || inputFrame.inputToken == 0)
@@ -960,7 +960,7 @@ namespace HoloLink
         return true;
     }
 
-    HRESULT PreviewSession::ProcessEncodedPacket(const NvEncPacket& packet) noexcept
+    HRESULT ServerSession::ProcessEncodedPacket(const NvEncPacket& packet) noexcept
     {
         // 압축 데이터는 콜백 동안만 유효하므로 포인터를 보관하지 않는다.
         if (packet.data == nullptr || packet.size == 0)
@@ -990,10 +990,10 @@ namespace HoloLink
         return S_OK;
     }
 
-    void PreviewSession::OnPreviewFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept
+    void ServerSession::OnPreviewFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept
     {
         // ImageView가 사용을 마친 프레임의 미리보기 사용권을 반납한다.
-        auto& self = *static_cast<PreviewSession*>(userData);
+        auto& self = *static_cast<ServerSession*>(userData);
 
         FrameLease returnedLease;
 
@@ -1030,7 +1030,7 @@ namespace HoloLink
         returnedLease.Reset();
     }
 
-    void PreviewSession::ShutdownCapture(CaptureRun& run)
+    void ServerSession::ShutdownCapture(CaptureRun& run)
     {
         // 새로운 프레임 생산과 실행 중인 캡처 콜백을 먼저 종료한다.
         run.capture.StopThread();
@@ -1056,7 +1056,7 @@ namespace HoloLink
         run.captureEngine.Shutdown();
     }
 
-    void PreviewSession::ShutdownEncoder(CaptureRun& run)
+    void ServerSession::ShutdownEncoder(CaptureRun& run)
     {
         // 인코더가 참조하는 장치와 Context Gate를 마지막에 해제한다.
         run.encoder.Destroy();
@@ -1071,7 +1071,7 @@ namespace HoloLink
         run.encodeEngine.Shutdown();
     }
 
-    void PreviewSession::UnregisterCapturePool()
+    void ServerSession::UnregisterCapturePool()
     {
         // 미리보기 풀 해제 후 남아 있는 캡처 사용권을 회수한다.
         if (m_viewerPoolGeneration != 0)
@@ -1100,7 +1100,7 @@ namespace HoloLink
         }
     }
 
-    HoloLinkCaptureState PreviewSession::ProcessCaptureEvent()
+    HoloLinkCaptureState ServerSession::ProcessCaptureEvent()
     {
         // 알림이 합쳐져도 UI는 현재 상태만 읽는다. 영상 자체는 캡처 스레드가 전달한다.
         switch (m_phase.load())
@@ -1159,7 +1159,7 @@ namespace HoloLink
         return HoloLinkCaptureState::Faulted;
     }
 
-    HRESULT PreviewSession::ToEncoderHResult(NvEncErrorCode errorCode, HRESULT nativeHResult) noexcept
+    HRESULT ServerSession::ToEncoderHResult(NvEncErrorCode errorCode, HRESULT nativeHResult) noexcept
     {
         // 원래 HRESULT가 있으면 유지하고, 없으면 인코더 오류 분류를 변환한다.
         if (FAILED(nativeHResult))
@@ -1185,7 +1185,7 @@ namespace HoloLink
         }
     }
 
-    void PreviewSession::RecordCaptureError(HRESULT result) noexcept
+    void ServerSession::RecordCaptureError(HRESULT result) noexcept
     {
         // 최초 실패만 저장하고 제어 스레드와 UI에 상태 변경을 알린다.
         if (SUCCEEDED(result))

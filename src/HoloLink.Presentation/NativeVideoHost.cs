@@ -7,11 +7,11 @@ namespace HoloLink.Presentation;
 
 public sealed class NativeVideoHost : HwndHost
 {
-    private NativePreviewSession? _preview;
+    private NativeServerSession? _server;
 
     private TaskCompletionSource? _stopCompletion;
 
-    public PreviewCaptureState CaptureState { get; private set; } = PreviewCaptureState.Idle;
+    public ServerCaptureState CaptureState { get; private set; } = ServerCaptureState.Idle;
 
     public uint ClientCount { get; private set; }
     public event EventHandler? CaptureStateChanged;
@@ -19,17 +19,17 @@ public sealed class NativeVideoHost : HwndHost
     public void StartCapture(uint outputIndex = 0, uint targetFps = 60)
     {
         VerifyAccess();
-        GetPreview().StartCapture(outputIndex, targetFps);
-        SetCaptureState(PreviewCaptureState.Starting, 0);
+        GetServer().StartCapture(outputIndex, targetFps);
+        SetCaptureState(ServerCaptureState.Starting, 0);
     }
 
     public void StartSharing(string bindAddress, ushort port, uint outputIndex = 0, uint targetFps = 60)
     {
         VerifyAccess();
 
-        GetPreview().StartSharing(outputIndex, targetFps, bindAddress, port);
+        GetServer().StartSharing(outputIndex, targetFps, bindAddress, port);
 
-        SetCaptureState(PreviewCaptureState.Starting, 0);
+        SetCaptureState(ServerCaptureState.Starting, 0);
     }
 
     public Task StopCaptureAsync()
@@ -41,17 +41,17 @@ public sealed class NativeVideoHost : HwndHost
             return _stopCompletion.Task;
         }
 
-        if (_preview is null || CaptureState is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
+        if (_server is null || CaptureState is ServerCaptureState.Idle or ServerCaptureState.Faulted)
         {
             return Task.CompletedTask;
         }
 
-        _preview.StopCapture();
+        _server.StopCapture();
 
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _stopCompletion = completion;
 
-        SetCaptureState(PreviewCaptureState.Stopping, ClientCount);
+        SetCaptureState(ServerCaptureState.Stopping, ClientCount);
 
         return completion.Task;
     }
@@ -63,16 +63,16 @@ public sealed class NativeVideoHost : HwndHost
         _ = Dispatcher.InvokeAsync(() =>
         {
             // 이미 해제되거나 교체된 세션의 알림은 무시한다.
-            if (_preview is null || !ReferenceEquals(sender, _preview))
+            if (_server is null || !ReferenceEquals(sender, _server))
             {
                 return;
             }
 
-            var state = _preview.ProcessCaptureEvent();
-            uint clientCount = state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted
-                               ? 0U : _preview.GetClientCount();
+            var state = _server.ProcessCaptureEvent();
+            uint clientCount = state is ServerCaptureState.Idle or ServerCaptureState.Faulted
+                               ? 0U : _server.GetClientCount();
 
-            if (state is PreviewCaptureState.Idle or PreviewCaptureState.Faulted)
+            if (state is ServerCaptureState.Idle or ServerCaptureState.Faulted)
             {
                 _stopCompletion?.TrySetResult();
                 _stopCompletion = null;
@@ -82,7 +82,7 @@ public sealed class NativeVideoHost : HwndHost
         });
     }
 
-    private void SetCaptureState(PreviewCaptureState state, uint clientCount)
+    private void SetCaptureState(ServerCaptureState state, uint clientCount)
     {
         if (CaptureState == state && ClientCount == clientCount)
         {
@@ -101,7 +101,7 @@ public sealed class NativeVideoHost : HwndHost
         // HWND 생성과 Runtime 객체 생성은 WPF UI 스레드에서 수행
         VerifyAccess();
 
-        if (_preview is not null)
+        if (_server is not null)
         {
             throw new InvalidOperationException(
              "영상 창이 이미 생성되어 있습니다.");
@@ -110,23 +110,23 @@ public sealed class NativeVideoHost : HwndHost
         try
         {
             // 최초 레이아웃 전에는 임시 크기로 생성, 실제 배치는 WPF에 맡긴다.
-            _preview = new NativePreviewSession(
+            _server = new NativeServerSession(
                 hwndParent.Handle,
                 1,
                 1);
 
-            // PreviewSession 에서 변경 사항에 대한 알림을 수신하여 처리하는 이벤트 핸들러 등록
-            _preview.CaptureEvent += OnCaptureEvent;
+            // ServerSession 에서 변경 사항에 대한 알림을 수신하여 처리하는 이벤트 핸들러 등록
+            _server.CaptureEvent += OnCaptureEvent;
 
             // UI 스레드에서 등록 직후의 현재 상태를 한 번 직접 확인
-            OnCaptureEvent(_preview, EventArgs.Empty);
+            OnCaptureEvent(_server, EventArgs.Empty);
 
-            return new HandleRef(this, _preview.WindowHandle);
+            return new HandleRef(this, _server.WindowHandle);
         }
         catch
         {
             // 생성 후 반환 준비 과정에서 실패한 경우에도 소유 객체를 정리한다.
-            ReleasePreview();
+            ReleaseServer();
             throw;
         }
     }
@@ -135,7 +135,7 @@ public sealed class NativeVideoHost : HwndHost
     {
         // HWND 를 직접 파괴하지 않고 소유자인 Runtime을 통해 정리
         VerifyAccess();
-        ReleasePreview();
+        ReleaseServer();
     }
 
     protected override void Dispose(bool disposing)
@@ -144,7 +144,7 @@ public sealed class NativeVideoHost : HwndHost
         {
             VerifyAccess();
 
-            ReleasePreview();
+            ReleaseServer();
         }
 
         base.Dispose(disposing);
@@ -152,33 +152,33 @@ public sealed class NativeVideoHost : HwndHost
 
     public void Fit()
     {
-        GetPreview().Fit();
+        GetServer().Fit();
     }
 
     public int GetLastResult()
     {
-        return GetPreview().GetLastResult();
+        return GetServer().GetLastResult();
     }
 
-    private NativePreviewSession GetPreview()
+    private NativeServerSession GetServer()
     {
         VerifyAccess();
 
-        return _preview ?? throw new InvalidOperationException(
+        return _server ?? throw new InvalidOperationException(
                 "영상 창이 생성되지 않았거나 이미 해제되었습니다.");
     }
 
-    private void ReleasePreview()
+    private void ReleaseServer()
     {
-        if (_preview is null)
+        if (_server is null)
         {
             return;
         }
 
         // 정지 완료 전 해제는 실패하며 이 경우 상태 알림 구독을 유지한다.
-        _preview.Dispose();
+        _server.Dispose();
 
-        _preview.CaptureEvent -= OnCaptureEvent;
-        _preview = null;
+        _server.CaptureEvent -= OnCaptureEvent;
+        _server = null;
     }
 }

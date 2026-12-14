@@ -1,5 +1,5 @@
 #include "HoloLinkRuntimeApi.h"
-#include "PreviewSession.h"
+#include "ServerSession.h"
 
 #include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t
 #include <memory> // for std::make_unique
@@ -26,25 +26,25 @@ namespace
 	}
 
 	template <typename Action>
-	HRESULT InvokePreview(HoloLinkPreviewHandle preview, Action&& action) noexcept
+	HRESULT InvokeServer(HoloLinkServerHandle server, Action&& action) noexcept
 	{
 		// 유효한 객체에 대한 UI 스레드 호출만 내부 구현으로 전달
-		if (preview == nullptr)
+		if (server == nullptr)
 		{
 			return E_POINTER;
 		}
 
 		return InvokeApi([&]() -> HRESULT
 			{
-				// PreviewSession 을 생성한 UI 스레드에서만 해당 객체의 API 호출 확인
-				const HRESULT result = preview->CheckAccess();
+				// ServerSession 을 생성한 UI 스레드에서만 해당 객체의 API 호출 확인
+				const HRESULT result = server->CheckAccess();
 
 				if (FAILED(result))
 				{
 					return result;
 				}
 
-				return action(*preview);
+				return action(*server);
 			});
 	}
 }
@@ -53,22 +53,22 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 3U;
+	return 4U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewCreate(
+HoloLink_ServerCreate(
 	HWND parent,
 	HANDLE changed,
 	std::int32_t width,
 	std::int32_t height,
-	HoloLinkPreviewHandle* preview,
+	HoloLinkServerHandle* server,
 	HWND* window) noexcept
 {
 	// 실패 시 호출자에게 부분 생성된 객체나 HWND를 남기지 않는다.
-	if (preview != nullptr)
+	if (server != nullptr)
 	{
-		*preview = nullptr;
+		*server = nullptr;
 	}
 
 	if (window != nullptr)
@@ -76,7 +76,7 @@ HoloLink_PreviewCreate(
 		*window = nullptr;
 	}
 
-	if (preview == nullptr || window == nullptr)
+	if (server == nullptr || window == nullptr)
 	{
 		return E_POINTER;
 	}
@@ -93,7 +93,7 @@ HoloLink_PreviewCreate(
 				return RPC_E_WRONG_THREAD;
 			}
 
-			auto session = std::make_unique<HoloLink::PreviewSession>(changed);
+			auto session = std::make_unique<HoloLink::ServerSession>(changed);
 
 			const HRESULT result = session->Create(
 				parent,
@@ -106,22 +106,22 @@ HoloLink_PreviewCreate(
 			}
 
 			*window = session->GetWindow();
-			*preview = session.release();
+			*server = session.release();
 
 			return S_OK;
 		});
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewDestroy(HoloLinkPreviewHandle preview) noexcept
+HoloLink_ServerDestroy(HoloLinkServerHandle server) noexcept
 {
 	// 빈 핸들은 이미 정리된 상태로 취급한다.
-	if (preview == nullptr)
+	if (server == nullptr)
 	{
 		return S_OK;
 	}
 
-	return InvokePreview(preview, [](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(server, [](HoloLink::ServerSession& session) -> HRESULT
 		{
 			const HRESULT result = session.Destroy();
 
@@ -137,32 +137,32 @@ HoloLink_PreviewDestroy(HoloLinkPreviewHandle preview) noexcept
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewResize(
-	HoloLinkPreviewHandle preview,
+HoloLink_ServerResize(
+	HoloLinkServerHandle server,
 	std::int32_t width,
 	std::int32_t height) noexcept
 {
 	// 물리 픽셀 기준의 새 영상 영역 크기를 전달한다.
-	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			return session.Resize(width, height);
 		});
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewFit(
-	HoloLinkPreviewHandle preview) noexcept
+HoloLink_ServerFit(
+	HoloLinkServerHandle server) noexcept
 {
 	// UI 스레드에서 화면 맞춤 요청을 전달한다.
-	return InvokePreview(preview, [](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(server, [](HoloLink::ServerSession& session) -> HRESULT
 		{
 			return session.Fit();
 		});
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewGetLastResult(
-	HoloLinkPreviewHandle preview,
+HoloLink_ServerGetLastResult(
+	HoloLinkServerHandle server,
 	HRESULT* result) noexcept
 {
 	// 조회 자체의 오류와 ImageView가 기록한 오류를 구분한다.
@@ -173,7 +173,7 @@ HoloLink_PreviewGetLastResult(
 
 	*result = E_PENDING;
 
-	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			*result = session.GetLastResult();
 
@@ -182,21 +182,21 @@ HoloLink_PreviewGetLastResult(
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewStartCapture(
-	HoloLinkPreviewHandle preview,
+HoloLink_ServerStartCapture(
+	HoloLinkServerHandle server,
 	std::uint32_t outputIndex,
 	std::uint32_t targetFps) noexcept
 {
 	// 초기화 완료가 아닌 시작 요청 접수 결과를 반환한다.
-	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			return session.StartCapture(outputIndex, targetFps);
 		});
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewStartSharing(
-	HoloLinkPreviewHandle preview,
+HoloLink_ServerStartSharing(
+	HoloLinkServerHandle server,
 	std::uint32_t outputIndex,
 	std::uint32_t targetFps,
 	const char* bindAddress,
@@ -210,9 +210,9 @@ HoloLink_PreviewStartSharing(
 		return E_INVALIDARG;
 	}
 
-	return InvokePreview(
-		preview,
-		[&](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(
+		server,
+		[&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			return session.StartCapture(
 				outputIndex,
@@ -223,8 +223,8 @@ HoloLink_PreviewStartSharing(
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewGetClientCount(
-	HoloLinkPreviewHandle preview,
+HoloLink_ServerGetClientCount(
+	HoloLinkServerHandle server,
 	std::uint32_t* clientCount) noexcept
 {
 	// 조회 실패 시에도 출력값을 초기화한다.
@@ -235,9 +235,9 @@ HoloLink_PreviewGetClientCount(
 
 	*clientCount = 0;
 
-	return InvokePreview(
-		preview,
-		[&](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(
+		server,
+		[&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			*clientCount = session.GetClientCount();
 
@@ -246,11 +246,11 @@ HoloLink_PreviewGetClientCount(
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewStopCapture(
-	HoloLinkPreviewHandle preview) noexcept
+HoloLink_ServerStopCapture(
+	HoloLinkServerHandle server) noexcept
 {
 	// UI 스레드를 기다리게 하지 않고 정지만 요청한다.
-	return InvokePreview(preview, [](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(server, [](HoloLink::ServerSession& session) -> HRESULT
 		{
 			session.StopCapture();
 			return S_OK;
@@ -258,8 +258,8 @@ HoloLink_PreviewStopCapture(
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_PreviewProcessCaptureEvent(
-	HoloLinkPreviewHandle preview,
+HoloLink_ServerProcessCaptureEvent(
+	HoloLinkServerHandle server,
 	HoloLinkCaptureState* state) noexcept
 {
 	// 처리 결과와 UI에 표시할 상태를 분리해 반환한다.
@@ -270,7 +270,7 @@ HoloLink_PreviewProcessCaptureEvent(
 
 	*state = HoloLinkCaptureState::Idle;
 
-	return InvokePreview(preview, [&](HoloLink::PreviewSession& session) -> HRESULT
+	return InvokeServer(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
 			*state = session.ProcessCaptureEvent();
 			return S_OK;

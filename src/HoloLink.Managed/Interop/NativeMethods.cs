@@ -12,57 +12,57 @@ internal static partial class NativeMethods
     internal static partial uint GetAbiVersion();
 
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewCreate")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerCreate")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewCreate(
+    internal static partial int ServerCreate(
         nint parent,
         Microsoft.Win32.SafeHandles.SafeWaitHandle changed,
         int width,
         int height,
-        out nint preview,
+        out nint server,
         out nint window);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewDestroy")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerDestroy")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewDestroy(nint preview);
+    internal static partial int ServerDestroy(nint server);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewResize")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerResize")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewResize(nint preview, int width, int height);
+    internal static partial int ServerResize(nint server, int width, int height);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewFit")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerFit")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewFit(nint preview);
+    internal static partial int ServerFit(nint server);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewGetLastResult")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetLastResult")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewGetLastResult(nint preview, out int result);
+    internal static partial int ServerGetLastResult(nint server, out int result);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewStartCapture")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStartCapture")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewStartCapture(
-        nint preview,
+    internal static partial int ServerStartCapture(
+        nint server,
         uint outputIndex,
         uint targetFps);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewStartSharing", StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStartSharing", StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewStartSharing(
-        nint preview,
+    internal static partial int ServerStartSharing(
+        nint server,
         uint outputIndex,
         uint targetFps,
         string bindAddress,
         ushort port);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewGetClientCount")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetClientCount")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewGetClientCount(nint preview, out uint clientCount);
+    internal static partial int ServerGetClientCount(nint server, out uint clientCount);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewStopCapture")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStopCapture")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewStopCapture(nint preview);
+    internal static partial int ServerStopCapture(nint server);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_PreviewProcessCaptureEvent")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerProcessCaptureEvent")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int PreviewProcessCaptureEvent(nint preview, out PreviewCaptureState state);
+    internal static partial int ServerProcessCaptureEvent(nint server, out ServerCaptureState state);
 }

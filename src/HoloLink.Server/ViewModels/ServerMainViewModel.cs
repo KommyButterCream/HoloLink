@@ -13,7 +13,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     private readonly Action<string, ushort> _startSharing;
     private readonly Func<Task> _stopCaptureAsync;
 
-    private PreviewCaptureState _captureState = PreviewCaptureState.Idle;
+    private ServerCaptureState _captureState = ServerCaptureState.Idle;
 
     private bool _isReady;
     private bool _isClosing;
@@ -43,15 +43,15 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
     public AsyncCommand ToggleCaptureCommand { get; }
 
-    public PreviewCaptureState CaptureState => _captureState;
+    public ServerCaptureState CaptureState => _captureState;
 
     public bool IsCapturing =>
-        _captureState == PreviewCaptureState.Running;
+        _captureState == ServerCaptureState.Running;
 
     public bool CanEditSettings =>
         _isReady &&
         !_isClosing &&
-        _captureState is PreviewCaptureState.Idle or PreviewCaptureState.Faulted;
+        _captureState is ServerCaptureState.Idle or ServerCaptureState.Faulted;
 
     public string BindAddress
     {
@@ -113,10 +113,10 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
             return _captureState switch
             {
-                PreviewCaptureState.Starting => "시작 중...",
-                PreviewCaptureState.Running => "공유 중지",
-                PreviewCaptureState.Stopping => "중지 중...",
-                PreviewCaptureState.Faulted => "다시 시작",
+                ServerCaptureState.Starting => "시작 중...",
+                ServerCaptureState.Running => "공유 중지",
+                ServerCaptureState.Stopping => "중지 중...",
+                ServerCaptureState.Faulted => "다시 시작",
                 _ => "공유 시작"
             };
         }
@@ -140,11 +140,11 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
             return _captureState switch
             {
-                PreviewCaptureState.Idle => "대기 중",
-                PreviewCaptureState.Starting => "공유 시작 중",
-                PreviewCaptureState.Running => "공유 중",
-                PreviewCaptureState.Stopping => "공유 중지 중",
-                PreviewCaptureState.Faulted => "오류",
+                ServerCaptureState.Idle => "대기 중",
+                ServerCaptureState.Starting => "공유 시작 중",
+                ServerCaptureState.Running => "공유 중",
+                ServerCaptureState.Stopping => "공유 중지 중",
+                ServerCaptureState.Faulted => "오류",
                 _ => "알 수 없는 상태"
             };
         }
@@ -191,11 +191,11 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
         RefreshState();
     }
 
-    public void UpdateCaptureState(PreviewCaptureState state, int result, uint clientCount)
+    public void UpdateCaptureState(ServerCaptureState state, int result, uint clientCount)
     {
         // 네이티브 세션에서 전달한 상태와 연결 수를 반영한다.
-        ClientCount = state is PreviewCaptureState.Idle
-            or PreviewCaptureState.Faulted
+        ClientCount = state is ServerCaptureState.Idle
+            or ServerCaptureState.Faulted
             ? 0U
             : clientCount;
 
@@ -206,7 +206,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
         _captureState = state;
 
-        if (state == PreviewCaptureState.Faulted)
+        if (state == ServerCaptureState.Faulted)
         {
             ErrorMessage = result < 0
                 ? $"화면 공유가 중단되었습니다. HRESULT 0x{result:X8}"
@@ -225,16 +225,16 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     {
         return _isReady &&
                !_isClosing &&
-               _captureState is PreviewCaptureState.Idle
-                   or PreviewCaptureState.Running
-                   or PreviewCaptureState.Faulted;
+               _captureState is ServerCaptureState.Idle
+                   or ServerCaptureState.Running
+                   or ServerCaptureState.Faulted;
     }
 
     private async Task ToggleCaptureAsync()
     {
         ErrorMessage = string.Empty;
 
-        if (_captureState == PreviewCaptureState.Running)
+        if (_captureState == ServerCaptureState.Running)
         {
             await _stopCaptureAsync();
 

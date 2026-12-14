@@ -18,20 +18,20 @@
 
 namespace HoloLink
 {
-    class PreviewSession final
+    class ServerSession final
     {
     public:
         // =====================================================================
         // 생성 / 소멸
         // =====================================================================
 
-        explicit PreviewSession(HANDLE changed) : m_changed(changed) {}
-        ~PreviewSession() noexcept = default;
+        explicit ServerSession(HANDLE changed) : m_changed(changed) {}
+        ~ServerSession() noexcept = default;
 
-        PreviewSession(const PreviewSession&) = delete;
-        PreviewSession& operator=(const PreviewSession&) = delete;
-        PreviewSession(PreviewSession&&) = delete;
-        PreviewSession& operator=(PreviewSession&&) = delete;
+        ServerSession(const ServerSession&) = delete;
+        ServerSession& operator=(const ServerSession&) = delete;
+        ServerSession(ServerSession&&) = delete;
+        ServerSession& operator=(ServerSession&&) = delete;
 
         // =====================================================================
         // 영상 창 / 호출 스레드
