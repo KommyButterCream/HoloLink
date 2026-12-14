@@ -307,12 +307,11 @@ HoloLink_ClientDestroy(HoloLinkClientHandle client) noexcept
 
 	return InvokeSession(client, [](HoloLink::ClientSession& session) -> HRESULT
 		{
-			const auto state = session.ProcessConnectionEvent();
+			const HRESULT result = session.Destroy();
 
-			if (state != HoloLinkConnectionState::Idle &&
-				state != HoloLinkConnectionState::Faulted)
+			if (FAILED(result))
 			{
-				return HRESULT_FROM_WIN32(ERROR_BUSY);
+				return result;
 			}
 
 			delete &session;

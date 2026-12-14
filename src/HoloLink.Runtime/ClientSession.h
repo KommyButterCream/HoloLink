@@ -4,8 +4,10 @@
 #include "StreamingClient.h"
 #include "StreamProtocol.h"
 
+#include "D3D11ImageView/D3D11ImageView/ImageView.h"
+
 #include <atomic>   // for std::atomic
-#include <cstdint>  // for std::uint16_t
+#include <cstdint>  // for std::int32_t, std::uint16_t
 #include <thread>   // for std::jthread
 
 namespace HoloLink
@@ -17,7 +19,7 @@ namespace HoloLink
         // 생성 / 소멸
         // =====================================================================
 
-        explicit ClientSession(HANDLE changed) noexcept
+        explicit ClientSession(HANDLE changed)
             : m_changed(changed)
         {
         }
@@ -31,10 +33,20 @@ namespace HoloLink
         ClientSession& operator=(ClientSession&&) = delete;
 
         // =====================================================================
-        // 호출 스레드 및 상태 조회
+        // 영상 창 / 호출 스레드
         // =====================================================================
 
         [[nodiscard]] HRESULT CheckAccess() const noexcept;
+
+        [[nodiscard]] HRESULT Create(HWND parent, std::int32_t width, std::int32_t height);
+
+        [[nodiscard]] HRESULT Destroy() noexcept;
+
+        [[nodiscard]] HRESULT Resize(std::int32_t width, std::int32_t height) noexcept;
+
+        [[nodiscard]] HRESULT Fit() noexcept;
+
+        [[nodiscard]] HWND GetWindow() const noexcept;
 
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
 
@@ -72,6 +84,12 @@ namespace HoloLink
         void OnDisconnected(IOCPNetwork::DisconnectInfo info) noexcept;
 
         // =====================================================================
+        // ImageView 콜백
+        // =====================================================================
+
+        static void OnRenderError(void* userData, HRESULT result) noexcept;
+
+        // =====================================================================
         // 오류 변환 및 상태 변경
         // =====================================================================
 
@@ -98,6 +116,15 @@ namespace HoloLink
         std::atomic<HoloLinkConnectionState> m_state = HoloLinkConnectionState::Idle;
 
         std::atomic<HRESULT> m_connectionResult = S_OK;
+
+        // 렌더 오류는 재접속 시 유지하고 영상 창을 다시 생성할 때 초기화한다.
+        std::atomic<HRESULT> m_renderResult = S_OK;
+
+        // =====================================================================
+        // 영상 출력
+        // =====================================================================
+
+        D3D11ImageView::ImageView m_viewer;
 
         // =====================================================================
         // 제어 스레드

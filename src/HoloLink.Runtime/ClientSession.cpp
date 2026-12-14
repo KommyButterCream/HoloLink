@@ -1,10 +1,12 @@
 #include "ClientSession.h"
 
-#include <cstdint>   // for std::uint16_t
+#include <cstdint>   // for std::int32_t, std::uint16_t
 #include <exception> // for std::terminate
 #include <new>       // for std::bad_alloc
 #include <thread>    // for std::jthread
 #include <utility>   // for std::move
+
+#pragma comment(lib, "User32.lib")
 
 namespace HoloLink
 {
@@ -27,10 +29,117 @@ namespace HoloLink
             : RPC_E_WRONG_THREAD;
     }
 
+    HRESULT ClientSession::Create(HWND parent, std::int32_t width, std::int32_t height)
+    {
+        // 부모 HWND의 클라이언트 영역에 원격 영상 출력 창을 생성한다.
+        if (parent == nullptr ||
+            width <= 0 ||
+            height <= 0)
+        {
+            return E_INVALIDARG;
+        }
+
+        const auto state = m_state.load();
+
+        if (state != HoloLinkConnectionState::Idle &&
+            state != HoloLinkConnectionState::Faulted)
+        {
+            return HRESULT_FROM_WIN32(ERROR_BUSY);
+        }
+
+        if (m_viewer.GetWindow() != nullptr)
+        {
+            return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+        }
+
+        const RECT bounds
+        {
+            0,
+            0,
+            static_cast<LONG>(width),
+            static_cast<LONG>(height)
+        };
+
+        const HRESULT result = m_viewer.SetRenderErrorCallback(&ClientSession::OnRenderError, this);
+
+        if (FAILED(result))
+        {
+            return result;
+        }
+
+        m_renderResult.store(S_OK);
+
+        return m_viewer.Create(parent, bounds);
+    }
+
+    HRESULT ClientSession::Destroy() noexcept
+    {
+        // 네트워크 및 영상 생산 스레드가 종료된 후 출력 창을 해제한다.
+        const auto state = m_state.load();
+
+        if (state != HoloLinkConnectionState::Idle &&
+            state != HoloLinkConnectionState::Faulted)
+        {
+            return HRESULT_FROM_WIN32(ERROR_BUSY);
+        }
+
+        if (m_worker.joinable())
+        {
+            m_worker.join();
+        }
+
+        return m_viewer.Destroy();
+    }
+
+    HRESULT ClientSession::Resize(std::int32_t width, std::int32_t height) noexcept
+    {
+        // 최소화 시 전달되는 0 크기는 허용한다.
+        if (width < 0 || height < 0)
+        {
+            return E_INVALIDARG;
+        }
+
+        const RECT bounds
+        {
+            0,
+            0,
+            static_cast<LONG>(width),
+            static_cast<LONG>(height)
+        };
+
+        return m_viewer.SetBounds(bounds);
+    }
+
+    HRESULT ClientSession::Fit() noexcept
+    {
+        // 원격 영상 전체가 현재 출력 영역에 들어오도록 화면 맞춤을 요청한다.
+        return m_viewer.FitImage();
+    }
+
+    HWND ClientSession::GetWindow() const noexcept
+    {
+        // ImageView가 소유한 자식 HWND를 빌려 반환한다.
+        return m_viewer.GetWindow();
+    }
+
     HRESULT ClientSession::GetLastResult() const noexcept
     {
-        // 가장 최근 연결 실행에서 기록한 오류를 반환한다.
-        return m_connectionResult.load();
+        // 연결 오류를 우선 반환하고 렌더 스레드 오류도 함께 확인한다.
+        const HRESULT connectionResult = m_connectionResult.load();
+
+        if (FAILED(connectionResult))
+        {
+            return connectionResult;
+        }
+
+        const HRESULT renderResult = m_renderResult.load();
+
+        if (FAILED(renderResult))
+        {
+            return renderResult;
+        }
+
+        return m_viewer.GetLastResult();
     }
 
     HRESULT ClientSession::Connect(const char* serverAddress, std::uint16_t port)
@@ -55,6 +164,13 @@ namespace HoloLink
             m_worker.join();
         }
 
+        const HRESULT renderResult = m_renderResult.load();
+
+        if (FAILED(renderResult))
+        {
+            return renderResult;
+        }
+
         try
         {
             IOCPNetwork::ClientOptions options{};
@@ -71,6 +187,18 @@ namespace HoloLink
             m_connectionResult.store(S_OK);
 
             m_state.store(HoloLinkConnectionState::Connecting);
+
+            // 연결 준비 중 발생한 렌더 오류가 종료 요청에서 누락되지 않도록 확인한다.
+            const HRESULT pendingRenderResult = m_renderResult.load();
+
+            if (FAILED(pendingRenderResult))
+            {
+                m_state.store(HoloLinkConnectionState::Faulted);
+
+                SetEvent(m_changed);
+
+                return pendingRenderResult;
+            }
 
             m_worker = std::jthread(
                 [this, options = std::move(options)]() mutable
@@ -104,14 +232,23 @@ namespace HoloLink
 
     HoloLinkConnectionState ClientSession::ProcessConnectionEvent()
     {
-        // 종료된 제어 스레드를 정리하고 UI에 현재 연결 상태를 반환한다.
-        const auto state = m_state.load();
+        // 종료된 제어 스레드를 정리하고 UI에 최종 상태를 전달한다.
+        auto state = m_state.load();
 
-        if (state == HoloLinkConnectionState::Idle || state == HoloLinkConnectionState::Faulted)
+        if (state == HoloLinkConnectionState::Idle ||
+            state == HoloLinkConnectionState::Faulted)
         {
             if (m_worker.joinable())
             {
                 m_worker.join();
+            }
+
+            // 연결하지 않은 상태에서도 ImageView의 렌더 오류가 발생할 수 있다.
+            if (FAILED(m_renderResult.load()))
+            {
+                state = HoloLinkConnectionState::Faulted;
+
+                m_state.store(state);
             }
         }
 
@@ -284,6 +421,24 @@ namespace HoloLink
         RequestStop(ToDisconnectHResult(info));
     }
 
+    void ClientSession::OnRenderError(void* userData, HRESULT result) noexcept
+    {
+        // 렌더 스레드에서는 오류를 보존하고 연결 종료만 요청한다.
+        auto& self = *static_cast<ClientSession*>(userData);
+
+        if (SUCCEEDED(result))
+        {
+            return;
+        }
+
+        self.m_renderResult.store(result);
+
+        self.RequestStop();
+
+        // 연결 대기 중 발생한 렌더 오류도 UI에 전달한다.
+        SetEvent(self.m_changed);
+    }
+
     HRESULT ClientSession::ToStartHResult(IOCPNetwork::StartResult result) noexcept
     {
         // IOCP 시작 실패를 Runtime 공통 HRESULT 형식으로 변환한다.
@@ -320,12 +475,7 @@ namespace HoloLink
 
     HRESULT ClientSession::ToDisconnectHResult(IOCPNetwork::DisconnectInfo info) noexcept
     {
-        // 네트워크 연결 종료 원인을 UI에 전달할 HRESULT로 변환한다.
-        if (info.shutdownTimedOut)
-        {
-            return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
-        }
-
+        // 종료 대기 중 발생한 타임아웃보다 최초 연결 오류를 우선한다.
         if (info.nativeError != 0)
         {
             return HRESULT_FROM_WIN32(info.nativeError);
@@ -335,7 +485,7 @@ namespace HoloLink
         {
         case IOCPNetwork::DisconnectReason::LocalRequest:
         case IOCPNetwork::DisconnectReason::EngineStopping:
-            return S_OK;
+            return info.shutdownTimedOut ? HRESULT_FROM_WIN32(ERROR_TIMEOUT) : S_OK;
 
         case IOCPNetwork::DisconnectReason::PeerClosed:
             return HRESULT_FROM_WIN32(ERROR_CONNECTION_ABORTED);
@@ -366,10 +516,12 @@ namespace HoloLink
 
     void ClientSession::CompleteConnection() noexcept
     {
-        // 네트워크 리소스가 모두 정리된 후 최종 연결 상태를 UI에 알린다.
-        const HRESULT result = m_connectionResult.load();
+        // 네트워크와 렌더링 오류를 함께 확인하고 최종 연결 상태를 결정한다.
+        const HRESULT connectionResult = m_connectionResult.load();
+        const HRESULT renderResult = m_renderResult.load();
 
-        const auto state = FAILED(result)
+        const auto state =
+            FAILED(connectionResult) || FAILED(renderResult)
             ? HoloLinkConnectionState::Faulted
             : HoloLinkConnectionState::Idle;
 
