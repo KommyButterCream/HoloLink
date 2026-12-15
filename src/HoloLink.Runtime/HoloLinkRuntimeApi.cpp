@@ -53,7 +53,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 6U;
+	return 7U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -130,19 +130,6 @@ HoloLink_ServerDestroy(HoloLinkServerHandle server) noexcept
 			delete &session;
 
 			return S_OK;
-		});
-}
-
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_ServerResize(
-	HoloLinkServerHandle server,
-	std::int32_t width,
-	std::int32_t height) noexcept
-{
-	// 물리 픽셀 기준의 새 영상 영역 크기를 전달한다.
-	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
-		{
-			return session.Resize(width, height);
 		});
 }
 
@@ -344,16 +331,6 @@ HoloLink_ClientDestroy(HoloLinkClientHandle client) noexcept
 			delete &session;
 
 			return S_OK;
-		});
-}
-
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_ClientResize(HoloLinkClientHandle client, std::int32_t width, std::int32_t height) noexcept
-{
-	// 물리 픽셀 기준의 새 영상 영역 크기를 전달한다.
-	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
-		{
-			return session.Resize(width, height);
 		});
 }
 

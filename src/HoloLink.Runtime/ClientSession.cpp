@@ -95,25 +95,6 @@ namespace HoloLink
         return m_viewer.Destroy();
     }
 
-    HRESULT ClientSession::Resize(std::int32_t width, std::int32_t height) noexcept
-    {
-        // 최소화 시 전달되는 0 크기는 허용한다.
-        if (width < 0 || height < 0)
-        {
-            return E_INVALIDARG;
-        }
-
-        const RECT bounds
-        {
-            0,
-            0,
-            static_cast<LONG>(width),
-            static_cast<LONG>(height)
-        };
-
-        return m_viewer.SetBounds(bounds);
-    }
-
     HRESULT ClientSession::Fit() noexcept
     {
         // 원격 영상 전체가 현재 출력 영역에 들어오도록 화면 맞춤을 요청한다.

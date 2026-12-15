@@ -46,8 +46,6 @@ namespace HoloLink
 
         [[nodiscard]] HRESULT Destroy() noexcept;
 
-        [[nodiscard]] HRESULT Resize(std::int32_t width, std::int32_t height) noexcept;
-
         [[nodiscard]] HRESULT Fit() noexcept;
 
         [[nodiscard]] HWND GetWindow() const noexcept;

@@ -11,6 +11,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <PropertyGroup Condition="'$(MSBuildProjectName)' == 'HoloLink.Server' Or '$(MSBuildProjectName)' == 'HoloLink.Client'">
+    <ApplicationManifest>$(HoloLinkRoot)src\app.manifest</ApplicationManifest>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
 </Project>

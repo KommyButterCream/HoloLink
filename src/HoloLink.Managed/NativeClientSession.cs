@@ -59,15 +59,6 @@ public sealed class NativeClientSession : IDisposable
         }
     }
 
-    public void Resize(int width, int height)
-    {
-        VerifyAccessAndLifetime();
-
-        int result = NativeMethods.ClientResize(_handle, width, height);
-
-        ThrowIfFailed(result, "영상 크기 변경");
-    }
-
     public void Fit()
     {
         VerifyAccessAndLifetime();

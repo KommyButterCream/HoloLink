@@ -60,25 +60,6 @@ namespace HoloLink
         return m_viewer.Destroy();
     }
 
-    HRESULT ServerSession::Resize(std::int32_t width, std::int32_t height) noexcept
-    {
-        // 최소화 시 전달될 수 있는 빈 영역은 허용한다.
-        if (width < 0 || height < 0)
-        {
-            return E_INVALIDARG;
-        }
-
-        const RECT bounds
-        {
-            0,
-            0,
-            static_cast<LONG>(width),
-            static_cast<LONG>(height)
-        };
-
-        return m_viewer.SetBounds(bounds);
-    }
-
     HRESULT ServerSession::Fit() noexcept
     {
         // 현재 이미지가 영상 영역에 맞도록 카메라 조정을 요청한다.

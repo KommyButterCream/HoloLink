@@ -84,13 +84,6 @@ extern "C"
 	// 서버 미리보기 화면 제어
 	// =====================================================================
 
-	// 최소화 중에는 0 크기를 허용하며 물리 픽셀 단위로 적용한다.
-	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_ServerResize(
-			HoloLinkServerHandle server,
-			std::int32_t width,
-			std::int32_t height) noexcept;
-
 	// 화면 맞춤을 요청한다. 반환은 실제 표시 완료를 뜻하지 않는다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ServerFit(HoloLinkServerHandle server) noexcept;
@@ -165,13 +158,6 @@ extern "C"
 	// =====================================================================
 	// 클라이언트 영상 화면 제어
 	// =====================================================================
-
-	// 최소화 중에는 0 크기를 허용하며 물리 픽셀 단위로 적용한다.
-	HOLOLINK_RUNTIME_API HRESULT __cdecl
-		HoloLink_ClientResize(
-			HoloLinkClientHandle client,
-			std::int32_t width,
-			std::int32_t height) noexcept;
 
 	// 화면 맞춤을 요청한다. 반환은 실제 표시 완료를 뜻하지 않는다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl

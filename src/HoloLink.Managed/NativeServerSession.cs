@@ -59,18 +59,6 @@ public sealed class NativeServerSession : IDisposable
         }
     }
 
-    public void Resize(int width, int height)
-    {
-        VerifyAccessAndLifetime();
-
-        int result = NativeMethods.ServerResize(
-            _handle,
-            width,
-            height);
-
-        ThrowIfFailed(result, "미리보기 크기 변경");
-    }
-
     public void Fit()
     {
         VerifyAccessAndLifetime();

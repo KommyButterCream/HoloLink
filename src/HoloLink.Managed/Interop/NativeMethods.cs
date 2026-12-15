@@ -37,10 +37,6 @@ internal static partial class NativeMethods
     // 서버 미리보기 화면 제어
     // =====================================================================
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerResize")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int ServerResize(nint server, int width, int height);
-
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerFit")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerFit(nint server);
@@ -110,10 +106,6 @@ internal static partial class NativeMethods
     // =====================================================================
     // 클라이언트 영상 화면 제어
     // =====================================================================
-
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientResize")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int ClientResize(nint client, int width, int height);
 
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientFit")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
