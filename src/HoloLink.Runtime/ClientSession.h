@@ -107,8 +107,6 @@ namespace HoloLink
             std::array<PendingFrame, OutputSlotCount> pending{};
 
             // 역순 소멸 중에도 콜백이 참조하는 위 멤버들은 유지한다.
-            D3D11RenderEngine decodeEngine;
-            D3D11NvDecoder decoder;
             StreamingClient client;
         };
 
@@ -118,7 +116,9 @@ namespace HoloLink
 
         void RunConnection(IOCPNetwork::ClientOptions options) noexcept;
 
-        [[nodiscard]] StreamingClient::Callbacks CreateCallbacks(ConnectionRun& run);
+        [[nodiscard]] HRESULT StartConnection(ConnectionRun& run, const IOCPNetwork::ClientOptions& options);
+
+        [[nodiscard]] StreamingClient::Callbacks CreateCallbacks();
 
         void WaitForControlRequests(ConnectionRun& run) noexcept;
 
@@ -132,9 +132,9 @@ namespace HoloLink
         // 디코더 초기화 및 종료
         // =====================================================================
 
-        [[nodiscard]] static HRESULT InitializeDecodeEngine(D3D11RenderEngine& engine);
+        [[nodiscard]] HRESULT InitializeDecodeEngine();
 
-        [[nodiscard]] HRESULT InitializeDecoder(ConnectionRun& run);
+        [[nodiscard]] HRESULT InitializeDecoder();
 
         [[nodiscard]] HRESULT StartDecoder(ConnectionRun& run);
 
@@ -146,7 +146,7 @@ namespace HoloLink
 
         [[nodiscard]] bool OnStreamInfo(const Protocol::StreamInfo& info) noexcept;
 
-        [[nodiscard]] bool OnEncodedFrame(ConnectionRun& run, const Protocol::EncodedFrameView& frame) noexcept;
+        [[nodiscard]] bool OnEncodedFrame(const Protocol::EncodedFrameView& frame) noexcept;
 
         void OnDisconnected(IOCPNetwork::DisconnectInfo info) noexcept;
 
@@ -178,7 +178,7 @@ namespace HoloLink
 
         [[nodiscard]] HRESULT SubmitDecodedFrame(ConnectionRun& run, const D3D11NvDecoder::Frame& frame);
 
-        [[nodiscard]] static bool ReturnFrame(ConnectionRun& run, const D3D11ImageView::SharedFrameId& id);
+        [[nodiscard]] bool ReturnFrame(ConnectionRun& run, const D3D11ImageView::SharedFrameId& id);
 
         // =====================================================================
         // 오류 변환 및 상태 변경
@@ -222,6 +222,14 @@ namespace HoloLink
         std::atomic<bool> m_destroyViewerPending = false;
 
         D3D11ImageView::ImageView m_viewer;
+
+        // =====================================================================
+        // 디코딩 리소스
+        // =====================================================================
+
+        // 디코더가 빌린 게이트는 엔진의 멤버다. 역순 소멸로 디코더부터 정리한다.
+        D3D11RenderEngine m_decodeEngine;
+        D3D11NvDecoder m_decoder;
 
         // =====================================================================
         // 제어 스레드
