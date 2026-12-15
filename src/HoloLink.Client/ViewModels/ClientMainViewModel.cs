@@ -92,9 +92,16 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
 
     public void UpdateConnectionState(ClientConnectionState state, int result)
     {
-        ErrorMessage = state == ClientConnectionState.Faulted
-            ? $"연결 또는 영상 처리 오류 (0x{result:X8})"
-            : string.Empty;
+        const int connectionAborted = unchecked((int)0x800704D4);
+        const int connectionReset = unchecked((int)0x80072746);
+
+        // 서버가 공유를 중지한 이유는 연결 종료만으로 알 수 없다.
+        ErrorMessage = state != ClientConnectionState.Faulted ? string.Empty : result switch
+        {
+            connectionAborted or connectionReset =>
+                "서버와 연결이 끊어졌습니다. 공유가 시작되면 ‘다시 연결’을 눌러 주세요.",
+            _ => $"연결 또는 영상 처리 오류 (0x{result:X8})"
+        };
 
         if (ConnectionState == state)
         {

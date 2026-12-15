@@ -44,13 +44,17 @@ namespace HoloLink::Protocol
         }
     }
 
-    bool IsValidStreamInfo(const StreamInfo& info) noexcept
+    bool IsValidFrameSize(std::uint32_t width, std::uint32_t height) noexcept
     {
         // NV12 변환을 위해 가로와 세로 모두 짝수여야 한다.
+        return width > 0 && width <= MaxWidth && width % 2U == 0 &&
+            height > 0 && height <= MaxHeight && height % 2U == 0;
+    }
+
+    bool IsValidStreamInfo(const StreamInfo& info) noexcept
+    {
         return info.codec == VideoCodec::H264 && info.epoch != InvalidEpoch &&
-            info.width > 0 && info.width <= MaxWidth && info.width % 2U == 0 &&
-            info.height > 0 && info.height <= MaxHeight && info.height % 2U == 0 &&
-            info.fps > 0 && info.fps <= MaxFps;
+            IsValidFrameSize(info.width, info.height) && info.fps > 0 && info.fps <= MaxFps;
     }
 
     bool WriteStreamInfo(std::span<std::byte> destination, const StreamInfo& info) noexcept

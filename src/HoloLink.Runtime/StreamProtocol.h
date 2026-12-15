@@ -104,6 +104,7 @@ namespace HoloLink::Protocol
     // 스트림 설정 / 준비 완료
     // =====================================================================
 
+    [[nodiscard]] bool IsValidFrameSize(std::uint32_t width, std::uint32_t height) noexcept;
     [[nodiscard]] bool IsValidStreamInfo(const StreamInfo& info) noexcept;
 
     [[nodiscard]] bool WriteStreamInfo(std::span<std::byte> destination, const StreamInfo& info) noexcept;

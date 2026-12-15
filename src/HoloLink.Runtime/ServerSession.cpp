@@ -410,6 +410,12 @@ namespace HoloLink
             return FAILED(captureResult) ? captureResult : E_FAIL;
         }
 
+        // 재시작할 때도 새 출력 크기를 확인한 뒤 인코더와 공유 풀을 등록한다.
+        if (!Protocol::IsValidFrameSize(run.capture.GetOutputWidth(), run.capture.GetOutputHeight()))
+        {
+            return WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
+        }
+
         run.capture.SetFrameCaptureCallback(&ServerSession::OnFrameCaptured, this);
         run.capture.SetCaptureEventCallback(&ServerSession::OnCaptureError, this);
 
@@ -667,6 +673,7 @@ namespace HoloLink
 
     void ServerSession::OnCaptureError(CaptureEventCode, HRESULT result, void* userData) noexcept
     {
+        // 복제 세션을 잃어도 콜백 안에서 재생성하지 않는다. 제어 스레드가 기존 풀을 정리한다.
         static_cast<ServerSession*>(userData)->RecordCaptureError(result);
     }
 
