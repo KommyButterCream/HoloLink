@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using HoloLink.Managed;
 using HoloLink.Presentation;
 using HoloLink.Server.ViewModels;
 
@@ -68,8 +69,8 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("네이티브 영상 창이 생성되지 않았습니다.");
             }
 
-            SynchronizeCaptureState();
             _viewModel.SetReady(true);
+            SynchronizeCaptureState();
         }
         catch (Exception error)
         {
@@ -104,6 +105,16 @@ public partial class MainWindow : Window
         }
 
         _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult(), _videoHost.ClientCount);
+
+        if (_videoHost.CaptureState == ServerCaptureState.Faulted)
+        {
+            int renderResult = _videoHost.GetRenderResult();
+            if (renderResult < 0)
+            {
+                _videoHost.Visibility = Visibility.Hidden;
+                _viewModel.ReportRenderError(renderResult);
+            }
+        }
     }
 
     private void StartSharing(string bindAddress, ushort port)

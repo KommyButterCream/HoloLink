@@ -62,8 +62,8 @@ public partial class MainWindow : Window
                 throw new InvalidOperationException("영상 창이 생성되지 않았습니다.");
             }
 
-            RefreshConnectionState();
             _viewModel.SetReady(true);
+            RefreshConnectionState();
         }
         catch (Exception error)
         {
@@ -160,6 +160,16 @@ public partial class MainWindow : Window
         int result = state == ClientConnectionState.Faulted ? _videoHost.GetLastResult() : 0;
 
         _viewModel.UpdateConnectionState(state, result);
+
+        if (state == ClientConnectionState.Faulted)
+        {
+            int renderResult = _videoHost.GetRenderResult();
+            if (renderResult < 0)
+            {
+                _videoHost.Visibility = Visibility.Hidden;
+                _viewModel.ReportRenderError(renderResult);
+            }
+        }
 
         if (state is ClientConnectionState.Idle or ClientConnectionState.Faulted)
         {

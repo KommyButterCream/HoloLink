@@ -115,6 +115,12 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         NotifyAvailabilityChanged();
     }
 
+    public void ReportRenderError(int result)
+    {
+        ErrorMessage = $"화면 출력 장치 오류로 프로그램을 다시 실행해야 합니다. (0x{result:X8})";
+        SetReady(false);
+    }
+
     public void ReportError(Exception error)
     {
         ErrorMessage = error.Message;

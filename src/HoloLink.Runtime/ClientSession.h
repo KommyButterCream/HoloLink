@@ -51,6 +51,10 @@ namespace HoloLink
         [[nodiscard]] HWND GetWindow() const noexcept;
 
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
+        [[nodiscard]] HRESULT GetRenderResult() const noexcept
+        {
+            return m_renderResult.load();
+        }
 
         // =====================================================================
         // 연결 제어
@@ -125,6 +129,7 @@ namespace HoloLink
 
         void MarkConnected() noexcept;
 
+        void RecordRenderError(HRESULT result) noexcept;
         void RequestStop(HRESULT result = S_OK) noexcept;
 
         // =====================================================================
@@ -177,7 +182,7 @@ namespace HoloLink
 
         [[nodiscard]] HRESULT SubmitDecodedFrame(ConnectionRun& run, const D3D11NvDecoder::Frame& frame);
 
-        [[nodiscard]] bool ReturnFrame(ConnectionRun& run, const D3D11ImageView::SharedFrameId& id);
+        [[nodiscard]] bool ReturnFrame(ConnectionRun& run, const D3D11ImageView::SharedFrameId& id, bool retire = false);
 
         // =====================================================================
         // 오류 변환 및 상태 변경
@@ -218,7 +223,6 @@ namespace HoloLink
 
         std::atomic<ControlRequest> m_control = ControlRequest::Stop;
         std::atomic<bool> m_fitPending = false;
-        std::atomic<bool> m_destroyViewerPending = false;
 
         D3D11ImageView::ImageView m_viewer;
 

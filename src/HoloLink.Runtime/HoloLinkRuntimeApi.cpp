@@ -166,6 +166,24 @@ HoloLink_ServerGetLastResult(
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ServerGetRenderResult(HoloLinkServerHandle server, HRESULT* result) noexcept
+{
+	if (result == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	*result = E_PENDING;
+
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
+		{
+			*result = session.GetRenderResult();
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
 HoloLink_ServerStartCapture(
 	HoloLinkServerHandle server,
 	std::uint32_t outputIndex,
@@ -395,6 +413,22 @@ HoloLink_ClientGetLastResult(HoloLinkClientHandle client, HRESULT* result) noexc
 	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
 		{
 			*result = session.GetLastResult();
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientGetRenderResult(HoloLinkClientHandle client, HRESULT* result) noexcept
+{
+	if (result == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
+		{
+			*result = session.GetRenderResult();
 
 			return S_OK;
 		});

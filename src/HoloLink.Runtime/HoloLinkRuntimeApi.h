@@ -96,6 +96,10 @@ extern "C"
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ServerGetLastResult(HoloLinkServerHandle server, HRESULT* result) noexcept;
 
+	// 영상 창을 다시 생성해야 하는 렌더 오류만 조회한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ServerGetRenderResult(HoloLinkServerHandle server, HRESULT* result) noexcept;
+
 	// =====================================================================
 	// 서버 화면 캡처 및 공유 제어
 	// =====================================================================
@@ -186,4 +190,8 @@ extern "C"
 	// 가장 최근 연결 작업의 오류를 반환한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ClientGetLastResult(HoloLinkClientHandle client, HRESULT* result) noexcept;
+
+	// 영상 창을 다시 생성해야 하는 렌더 오류만 조회한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ClientGetRenderResult(HoloLinkClientHandle client, HRESULT* result) noexcept;
 }

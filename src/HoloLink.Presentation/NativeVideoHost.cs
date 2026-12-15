@@ -138,7 +138,7 @@ public sealed class NativeVideoHost : HwndHost
 
     private void SetCaptureState(ServerCaptureState state, uint clientCount)
     {
-        if (CaptureState == state && ClientCount == clientCount)
+        if (CaptureState == state && ClientCount == clientCount && state != ServerCaptureState.Faulted)
         {
             return;
         }
@@ -222,6 +222,13 @@ public sealed class NativeVideoHost : HwndHost
         }
 
         GetServer().Fit();
+    }
+
+    public int GetRenderResult()
+    {
+        return _role == VideoHostRole.Client
+            ? GetClient().GetRenderResult()
+            : GetServer().GetRenderResult();
     }
 
     public int GetLastResult()

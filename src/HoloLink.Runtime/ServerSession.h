@@ -46,6 +46,10 @@ namespace HoloLink
         [[nodiscard]] HRESULT Fit() noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
+        [[nodiscard]] HRESULT GetRenderResult() const noexcept
+        {
+            return m_renderResult.load();
+        }
         [[nodiscard]] std::uint32_t GetClientCount() const;
 
         // =====================================================================
@@ -73,7 +77,6 @@ namespace HoloLink
             Initializing,
             Capturing,
             Stopping,
-            AwaitingViewerDestroy,
             Finished
         };
 
@@ -191,6 +194,8 @@ namespace HoloLink
         // 오류 처리
         // =====================================================================
         [[nodiscard]] static HRESULT ToEncoderHResult(NvEncErrorCode errorCode, HRESULT nativeHResult = S_OK) noexcept;
+        [[nodiscard]] bool ReturnPreviewFrame(const D3D11ImageView::SharedFrameId& id) noexcept;
+        void RecordRenderError(HRESULT result) noexcept;
         void RecordCaptureError(HRESULT result) noexcept;
 
     private:
@@ -220,6 +225,7 @@ namespace HoloLink
         std::uint64_t m_nextStreamEpoch = Protocol::InvalidEpoch;
 
         // 첫 실패를 보존하며 제어·렌더 스레드에서도 기록할 수 있다.
+        std::atomic<HRESULT> m_renderResult = S_OK;
         std::atomic<HRESULT> m_captureResult = S_OK;
 
         // 캡처 스레드와 제어 스레드의 인코더 입력 제출을 직렬화한다.

@@ -200,11 +200,13 @@ namespace HoloLink
         }
         catch (const std::bad_alloc&)
         {
-            m_connectionResult.store(E_OUTOFMEMORY);
+            HRESULT expected = S_OK;
+            m_connectionResult.compare_exchange_strong(expected, E_OUTOFMEMORY);
         }
         catch (...)
         {
-            m_connectionResult.store(E_FAIL);
+            HRESULT expected = S_OK;
+            m_connectionResult.compare_exchange_strong(expected, E_FAIL);
         }
 
         m_state.store(HoloLinkConnectionState::Faulted);
@@ -222,23 +224,6 @@ namespace HoloLink
 
     HoloLinkConnectionState ClientSession::ProcessConnectionEvent()
     {
-        // 풀 해제 실패 시 렌더 콜백이 모두 끝나야 제어 스레드를 진행시킬 수 있다.
-        if (m_destroyViewerPending.load())
-        {
-            const HRESULT result = m_viewer.Destroy();
-
-            if (FAILED(result))
-            {
-                m_renderResult.store(result);
-                SetEvent(m_changed);
-
-                return HoloLinkConnectionState::Disconnecting;
-            }
-
-            m_destroyViewerPending.store(false);
-            m_destroyViewerPending.notify_one();
-        }
-
         if (m_fitPending.exchange(false) && m_state.load() == HoloLinkConnectionState::Connected)
         {
             const HRESULT result = Fit();
@@ -259,6 +244,12 @@ namespace HoloLink
             // 연결하지 않은 상태에서도 ImageView의 렌더 오류가 발생할 수 있다.
             if (FAILED(m_renderResult.load()))
             {
+                // 종료된 렌더러는 ClearImage를 처리할 수 없어 마지막 영상을 창과 함께 숨긴다.
+                if (const HWND window = m_viewer.GetWindow(); window && IsWindowVisible(window))
+                {
+                    ShowWindow(window, SW_HIDE);
+                }
+
                 state = HoloLinkConnectionState::Faulted;
 
                 m_state.store(state);
@@ -278,14 +269,13 @@ namespace HoloLink
 
         m_worker.join();
 
-        if (m_viewer.GetWindow())
+        if (m_viewer.GetWindow() && SUCCEEDED(m_renderResult.load()))
         {
             const HRESULT result = m_viewer.ClearImage();
 
             if (FAILED(result))
             {
-                HRESULT expected = S_OK;
-                m_renderResult.compare_exchange_strong(expected, result);
+                RecordRenderError(result);
             }
         }
     }
@@ -466,7 +456,8 @@ namespace HoloLink
             {
                 if (FAILED(result))
                 {
-                    m_connectionResult.store(result);
+                    HRESULT expected = S_OK;
+                m_connectionResult.compare_exchange_strong(expected, result);
                 }
 
                 // 등록 중에는 제어 스레드만 요청을 완료할 수 있다. 핸들을 빌려준 콜백을 먼저 깨우지 않는다.
@@ -572,14 +563,9 @@ namespace HoloLink
 
         if (FAILED(poolResult))
         {
-            // UI의 Destroy가 완료되기 전에는 run을 참조하는 반환 콜백이 남을 수 있다.
-            HRESULT expected = S_OK;
-
-            m_connectionResult.compare_exchange_strong(expected, poolResult);
-            m_renderResult.store(poolResult);
-            m_destroyViewerPending.store(true);
-            SetEvent(m_changed);
-            m_destroyViewerPending.wait(true);
+            // HWND는 UI가 소유한다. 렌더 콜백과 GPU 자원 정리만 기다린다.
+            m_viewer.AbortRendering(poolResult);
+            RecordRenderError(poolResult);
             run.viewerGeneration = 0;
         }
 
@@ -712,10 +698,10 @@ namespace HoloLink
 
         if (failed)
         {
-            self.RequestStop(FAILED(info.m_result) ? info.m_result : E_FAIL);
+            self.RecordRenderError(FAILED(info.m_result) ? info.m_result : E_FAIL);
         }
 
-        if (!self.ReturnFrame(run, info.m_frame))
+        if (!self.ReturnFrame(run, info.m_frame, failed))
         {
             self.RequestStop(E_UNEXPECTED);
             return;
@@ -734,20 +720,20 @@ namespace HoloLink
 
     void ClientSession::OnRenderError(void* userData, HRESULT result) noexcept
     {
-        // 렌더 스레드에서는 오류를 보존하고 연결 종료만 요청한다.
-        auto& self = *static_cast<ClientSession*>(userData);
+        static_cast<ClientSession*>(userData)->RecordRenderError(result);
+    }
 
-        if (SUCCEEDED(result))
+    void ClientSession::RecordRenderError(HRESULT result) noexcept
+    {
+        // 최초 세션 오류와 재연결을 막는 렌더 오류를 별도로 보존한다.
+        HRESULT expected = S_OK;
+        if (FAILED(result) && m_renderResult.compare_exchange_strong(expected, result))
         {
-            return;
+            expected = S_OK;
+            m_connectionResult.compare_exchange_strong(expected, result);
+            RequestStop();
+            SetEvent(m_changed);
         }
-
-        self.m_renderResult.store(result);
-
-        self.RequestStop();
-
-        // 연결 대기 중 발생한 렌더 오류도 UI에 전달한다.
-        SetEvent(self.m_changed);
     }
 
     bool ClientSession::PrepareOutputPool(ConnectionRun& run, const D3D11NvDecoder::Frame& frame)
@@ -865,6 +851,7 @@ namespace HoloLink
             std::lock_guard<std::mutex> lock(run.framesMutex);
             auto& entry = run.pending[frame.slot];
 
+            // 디코더에 프레임 참조 유지 요청
             if (entry.frame != nullptr || !m_decoder.RetainFrame(frame))
             {
                 return E_UNEXPECTED;
@@ -900,7 +887,7 @@ namespace HoloLink
         return S_OK;
     }
 
-    bool ClientSession::ReturnFrame(ConnectionRun& run, const D3D11ImageView::SharedFrameId& id)
+    bool ClientSession::ReturnFrame(ConnectionRun& run, const D3D11ImageView::SharedFrameId& id, bool retire)
     {
         // 같은 슬롯의 이전 제출에 대한 반환이 새 프레임을 해제하지 않도록 한다.
         if (id.m_slotIndex >= OutputSlotCount)
@@ -925,8 +912,15 @@ namespace HoloLink
             entry = {};
         }
 
-        // DLL은 const 참조로 빌려주지만 반납 시에는 원본 슬롯의 비상수 포인터를 받는다.
-        m_decoder.ReleaseFrame(const_cast<D3D11NvDecoder::Frame*>(frame));
+        // 참조는 즉시 반납해 풀 재구성 대기를 풀고 실패한 슬롯만 재사용에서 제외한다.
+        if (retire)
+        {
+            m_decoder.RetireFrame(*frame);
+        }
+        else
+        {
+            m_decoder.ReleaseFrame(const_cast<D3D11NvDecoder::Frame*>(frame));
+        }
 
         return true;
     }

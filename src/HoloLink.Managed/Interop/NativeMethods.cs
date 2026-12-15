@@ -49,6 +49,10 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerGetLastResult(nint server, out int result);
 
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetRenderResult")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ServerGetRenderResult(nint server, out int result);
+
     // =====================================================================
     // 서버 화면 캡처 및 공유 제어
     // =====================================================================
@@ -134,4 +138,8 @@ internal static partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientGetLastResult")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ClientGetLastResult(nint client, out int result);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientGetRenderResult")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientGetRenderResult(nint client, out int result);
 }

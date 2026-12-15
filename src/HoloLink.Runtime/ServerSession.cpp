@@ -123,6 +123,12 @@ namespace HoloLink
             return E_INVALIDARG;
         }
 
+        const HRESULT renderResult = m_renderResult.load();
+        if (FAILED(renderResult))
+        {
+            return renderResult;
+        }
+
         const HRESULT viewerResult = m_viewer.GetLastResult();
 
         if (FAILED(viewerResult))
@@ -161,6 +167,18 @@ namespace HoloLink
 
         m_run = std::move(run);
         m_phase.store(WorkerPhase::Initializing);
+
+        // 창의 렌더 오류가 시작 준비와 겹쳤다면 새 워커를 만들지 않는다.
+        const HRESULT pendingFailure = m_renderResult.load();
+        if (FAILED(pendingFailure))
+        {
+            m_run.reset();
+            m_phase.store(WorkerPhase::Finished);
+            RecordCaptureError(pendingFailure);
+            SetEvent(m_changed);
+
+            return pendingFailure;
+        }
 
         try
         {
@@ -679,7 +697,18 @@ namespace HoloLink
 
     void ServerSession::OnRenderError(void* userData, HRESULT result) noexcept
     {
-        static_cast<ServerSession*>(userData)->RecordCaptureError(result);
+        static_cast<ServerSession*>(userData)->RecordRenderError(result);
+    }
+
+    void ServerSession::RecordRenderError(HRESULT result) noexcept
+    {
+        // 영상 창의 오류는 공유를 다시 시작해도 복구되지 않는다.
+        HRESULT expected = S_OK;
+        if (FAILED(result) && m_renderResult.compare_exchange_strong(expected, result))
+        {
+            RecordCaptureError(result);
+            SetEvent(m_changed);
+        }
     }
 
     void ServerSession::OnEncodeFrameReleased(const NvEncInputFrame& frame, void* userData) noexcept
@@ -814,23 +843,26 @@ namespace HoloLink
         }
 
         // 공유 텍스처는 이미 등록했으므로 프레임 식별 정보만 전달한다.
-        const HRESULT result = m_viewer.SubmitTextureFrame(frame);
-
-        if (FAILED(result))
+        HRESULT result = E_FAIL;
+        try
         {
-            FrameLease rejectedLease;
+            result = m_viewer.SubmitTextureFrame(frame);
+        }
+        catch (...)
+        {
+            (void)ReturnPreviewFrame(frame);
+            throw;
+        }
 
+        if (result != S_OK)
+        {
+            // 접수 거부 시에는 반환 콜백이 없으므로 제출자가 회수한다.
+            if (!ReturnPreviewFrame(frame))
             {
-                std::lock_guard<std::mutex> lock(m_framesMutex);
-
-                auto& pending = m_pendingFrames[frame.m_slotIndex];
-                rejectedLease = std::move(pending.previewLease);
-                pending.previewId = {};
+                return E_UNEXPECTED;
             }
 
-            rejectedLease.Reset();
-
-            return result;
+            return FAILED(result) ? result : E_UNEXPECTED;
         }
 
         if (m_firstFrame)
@@ -980,42 +1012,46 @@ namespace HoloLink
 
     void ServerSession::OnPreviewFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept
     {
-        // ImageView가 사용을 마친 프레임의 미리보기 사용권을 반납한다.
         auto& self = *static_cast<ServerSession*>(userData);
 
-        FrameLease returnedLease;
-
+        if (info.m_reason == D3D11ImageView::FrameReturnReason::Failed || FAILED(info.m_result))
         {
-            std::lock_guard<std::mutex> lock(self.m_framesMutex);
+            // 공유 접근권을 보장할 수 없어 생산자와 렌더러 종료 후에만 사용권을 회수한다.
+            self.RecordRenderError(FAILED(info.m_result) ? info.m_result : E_FAIL);
+            return;
+        }
 
-            if (info.m_frame.m_slotIndex >= self.m_pendingFrames.size())
+        if (!self.ReturnPreviewFrame(info.m_frame))
+        {
+            self.RecordCaptureError(E_UNEXPECTED);
+        }
+    }
+
+    bool ServerSession::ReturnPreviewFrame(const D3D11ImageView::SharedFrameId& id) noexcept
+    {
+        // 이전 세대나 중복 반환으로 새 사용권을 해제하지 않는다.
+        FrameLease lease;
+        {
+            std::lock_guard<std::mutex> lock(m_framesMutex);
+            if (id.m_slotIndex >= m_pendingFrames.size())
             {
-                self.RecordCaptureError(E_UNEXPECTED);
-                return;
+                return false;
             }
 
-            auto& pending = self.m_pendingFrames[info.m_frame.m_slotIndex];
-
+            auto& pending = m_pendingFrames[id.m_slotIndex];
             if (!pending.previewLease ||
-                pending.previewId.m_poolGeneration != info.m_frame.m_poolGeneration ||
-                pending.previewId.m_sequence != info.m_frame.m_sequence)
+                pending.previewId.m_poolGeneration != id.m_poolGeneration ||
+                pending.previewId.m_sequence != id.m_sequence)
             {
-                self.RecordCaptureError(E_UNEXPECTED);
-                return;
+                return false;
             }
 
-            if (info.m_reason == D3D11ImageView::FrameReturnReason::Failed || FAILED(info.m_result))
-            {
-                // 재사용 안전성이 불명확하므로 생산자 정지와 풀 해제까지 사용권을 유지한다.
-                self.RecordCaptureError(FAILED(info.m_result) ? info.m_result : E_FAIL);
-                return;
-            }
-
-            returnedLease = std::move(pending.previewLease);
+            lease = std::move(pending.previewLease);
             pending.previewId = {};
         }
 
-        returnedLease.Reset();
+        // 잠금을 해제한 뒤 지역 사용권이 소멸하면서 풀로 돌아간다.
+        return true;
     }
 
     void ServerSession::ShutdownCapture(CaptureRun& run)
@@ -1068,11 +1104,9 @@ namespace HoloLink
 
             if (FAILED(result))
             {
-                // 해제 실패 시 UI가 렌더 스레드를 종료하기 전까지 사용권을 유지한다.
-                RecordCaptureError(result);
-                m_phase.store(WorkerPhase::AwaitingViewerDestroy);
-                SetEvent(m_changed);
-                m_phase.wait(WorkerPhase::AwaitingViewerDestroy);
+                // 콜백 종료 전에는 미리보기 사용권을 회수할 수 없다.
+                m_viewer.AbortRendering(result);
+                RecordRenderError(result);
             }
 
             m_viewerPoolGeneration = 0;
@@ -1111,24 +1145,6 @@ namespace HoloLink
 
             return HoloLinkCaptureState::Running;
 
-        case WorkerPhase::AwaitingViewerDestroy:
-        {
-            const HRESULT result = m_viewer.Destroy();
-
-            if (FAILED(result))
-            {
-                RecordCaptureError(result);
-                SetEvent(m_changed);
-
-                return HoloLinkCaptureState::Stopping;
-            }
-
-            m_phase.store(WorkerPhase::Stopping);
-            m_phase.notify_one();
-
-            return HoloLinkCaptureState::Stopping;
-        }
-
         case WorkerPhase::Stopping:
             return HoloLinkCaptureState::Stopping;
 
@@ -1139,7 +1155,7 @@ namespace HoloLink
                 m_run.reset();
 
                 // 풀 해제 후에도 뷰어가 보관하는 마지막 복사본을 지운다.
-                if (m_viewer.GetWindow())
+                if (m_viewer.GetWindow() && SUCCEEDED(m_renderResult.load()))
                 {
                     const HRESULT result = m_viewer.ClearImage();
 
@@ -1147,6 +1163,15 @@ namespace HoloLink
                     {
                         RecordCaptureError(result);
                     }
+                }
+            }
+
+            // HWND의 파괴는 호스트에 맡기고 복구 불가능한 마지막 화면만 숨긴다.
+            if (FAILED(m_renderResult.load()))
+            {
+                if (const HWND window = m_viewer.GetWindow(); window && IsWindowVisible(window))
+                {
+                    ShowWindow(window, SW_HIDE);
                 }
             }
 

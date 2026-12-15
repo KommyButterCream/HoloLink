@@ -79,6 +79,17 @@ public sealed class NativeServerSession : IDisposable
         return result;
     }
 
+    public int GetRenderResult()
+    {
+        VerifyAccessAndLifetime();
+
+        int queryResult = NativeMethods.ServerGetRenderResult(_handle, out int result);
+
+        ThrowIfFailed(queryResult, "렌더 오류 조회");
+
+        return result;
+    }
+
     public void Dispose()
     {
         if (_handle == 0)
