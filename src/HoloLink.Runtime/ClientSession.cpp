@@ -73,7 +73,7 @@ namespace HoloLink
 
         m_renderResult.store(S_OK);
 
-        return m_viewer.Create(parent, bounds);
+        return m_viewer.CreateDisplayOnly(parent, bounds);
     }
 
     HRESULT ClientSession::Destroy() noexcept
@@ -163,10 +163,7 @@ namespace HoloLink
             return HRESULT_FROM_WIN32(ERROR_BUSY);
         }
 
-        if (m_worker.joinable())
-        {
-            m_worker.join();
-        }
+        FinishConnection();
 
         const HRESULT renderResult = m_renderResult.load();
 
@@ -276,10 +273,7 @@ namespace HoloLink
         if (state == HoloLinkConnectionState::Idle ||
             state == HoloLinkConnectionState::Faulted)
         {
-            if (m_worker.joinable())
-            {
-                m_worker.join();
-            }
+            FinishConnection();
 
             // 연결하지 않은 상태에서도 ImageView의 렌더 오류가 발생할 수 있다.
             if (FAILED(m_renderResult.load()))
@@ -291,6 +285,28 @@ namespace HoloLink
         }
 
         return state;
+    }
+
+    void ClientSession::FinishConnection()
+    {
+        // 종료 알림보다 재연결이 먼저 와도 이전 연결의 마지막 화면을 한 번만 지운다.
+        if (!m_worker.joinable())
+        {
+            return;
+        }
+
+        m_worker.join();
+
+        if (m_viewer.GetWindow())
+        {
+            const HRESULT result = m_viewer.ClearImage();
+
+            if (FAILED(result))
+            {
+                HRESULT expected = S_OK;
+                m_renderResult.compare_exchange_strong(expected, result);
+            }
+        }
     }
 
     void ClientSession::RunConnection(IOCPNetwork::ClientOptions options) noexcept

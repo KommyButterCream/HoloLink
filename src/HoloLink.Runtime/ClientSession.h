@@ -114,6 +114,7 @@ namespace HoloLink
         // 제어 스레드
         // =====================================================================
 
+        void FinishConnection();
         void RunConnection(IOCPNetwork::ClientOptions options) noexcept;
 
         [[nodiscard]] HRESULT StartConnection(ConnectionRun& run, const IOCPNetwork::ClientOptions& options);

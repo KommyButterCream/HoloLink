@@ -46,7 +46,7 @@ namespace HoloLink
 
         const HRESULT result = m_viewer.SetRenderErrorCallback(&ServerSession::OnRenderError, this);
 
-        return FAILED(result) ? result : m_viewer.Create(parent, bounds);
+        return FAILED(result) ? result : m_viewer.CreateDisplayOnly(parent, bounds);
     }
 
     HRESULT ServerSession::Destroy() noexcept
@@ -1149,6 +1149,17 @@ namespace HoloLink
             {
                 m_run->worker.join();
                 m_run.reset();
+
+                // 풀 해제 후에도 뷰어가 보관하는 마지막 복사본을 지운다.
+                if (m_viewer.GetWindow())
+                {
+                    const HRESULT result = m_viewer.ClearImage();
+
+                    if (FAILED(result))
+                    {
+                        RecordCaptureError(result);
+                    }
+                }
             }
 
             return FAILED(m_captureResult.load())
