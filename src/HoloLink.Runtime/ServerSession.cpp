@@ -793,7 +793,9 @@ namespace HoloLink
         }
 
         // 접수한 입력은 인코더가 반납 콜백을 통해 사용권을 돌려준다.
-        if (m_run->encoder.EnqueueFrame(inputFrame))
+        const auto enqueueResult = m_run->encoder.TryEnqueueFrame(inputFrame);
+
+        if (enqueueResult == NvEncEnqueueResult::Success)
         {
             return S_OK;
         }
@@ -804,12 +806,20 @@ namespace HoloLink
             return E_UNEXPECTED;
         }
 
-        if (m_run->encoder.IsFaulted())
+        switch (enqueueResult)
         {
-            return ToEncoderHResult(m_run->encoder.GetLastError());
-        }
+        case NvEncEnqueueResult::NotRunning:
+            return m_phase.load() == WorkerPhase::Stopping ? S_FALSE : E_UNEXPECTED;
 
-        return m_phase.load() == WorkerPhase::Stopping ? S_FALSE : E_UNEXPECTED;
+        case NvEncEnqueueResult::InvalidFrame:
+            return E_INVALIDARG;
+
+        case NvEncEnqueueResult::EncoderFaulted:
+            return ToEncoderHResult(m_run->encoder.GetLastError());
+
+        default:
+            return E_UNEXPECTED;
+        }
     }
 
     HRESULT ServerSession::SubmitImageViewFrame(FrameLease previewLease)
