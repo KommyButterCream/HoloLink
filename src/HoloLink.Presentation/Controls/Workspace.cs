@@ -62,6 +62,15 @@ public sealed class Workspace : ContentControl
         set => SetValue(MetricsProperty, value);
     }
 
+    public static readonly DependencyProperty PanelActionProperty =
+        DependencyProperty.Register(nameof(PanelAction), typeof(UIElement), typeof(Workspace));
+
+    public UIElement? PanelAction
+    {
+        get => (UIElement?)GetValue(PanelActionProperty);
+        set => SetValue(PanelActionProperty, value);
+    }
+
     public static readonly DependencyProperty SettingsPanelProperty =
         DependencyProperty.Register(nameof(SettingsPanel), typeof(UIElement), typeof(Workspace));
 

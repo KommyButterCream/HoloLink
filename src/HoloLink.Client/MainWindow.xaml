@@ -5,7 +5,7 @@
         Title="HoloLink Client" WindowStartupLocation="CenterScreen"
         Style="{StaticResource MainWindowStyle}">
 
-    <controls:Workspace Role="Client" VideoTitle="{Binding ServerAddress}">
+    <controls:Workspace Role="Client" VideoTitle="{Binding VideoTitle}">
         <controls:Workspace.PrimaryAction>
             <!-- 전체화면 전환은 8-H에서 연결한다. -->
             <Button Style="{StaticResource PrimaryButtonStyle}" IsEnabled="False" AutomationProperties.Name="전체화면">
@@ -21,6 +21,9 @@
                 <Label.Style>
                     <Style TargetType="Label" BasedOn="{StaticResource StatusBadgeStyle}">
                         <Style.Triggers>
+                            <DataTrigger Binding="{Binding ConnectionState}" Value="Faulted">
+                                <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                            </DataTrigger>
                             <DataTrigger Binding="{Binding ConnectionState}" Value="Connected">
                                 <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}"/>
                                 <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
@@ -32,15 +35,52 @@
         </controls:Workspace.StatusBadge>
 
         <controls:Workspace.VideoCaption>
-            <TextBlock Style="{StaticResource SecondaryTextStyle}" TextTrimming="CharacterEllipsis">
-                <TextBlock.Text>
-                    <MultiBinding StringFormat="{}{0}:{1}">
-                        <Binding Path="ServerAddress"/>
-                        <Binding Path="Port"/>
-                    </MultiBinding>
-                </TextBlock.Text>
-            </TextBlock>
+            <StackPanel Orientation="Horizontal">
+                <Path Style="{StaticResource IconStyle}" Data="{StaticResource ScreenIcon}" Width="14" Height="14"/>
+                <TextBlock Style="{StaticResource SecondaryTextStyle}" Margin="8,0,0,0"
+                           Text="{Binding ServerEndpoint, TargetNullValue=—}"/>
+            </StackPanel>
         </controls:Workspace.VideoCaption>
+
+        <controls:Workspace.Metrics>
+            <!-- Runtime에서 실측값을 제공하기 전에는 예시 수치를 표시하지 않는다. -->
+            <UniformGrid Rows="1" Columns="3">
+                <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,1,0" Padding="12,4">
+                    <StackPanel>
+                        <TextBlock Text="표시 프레임률" Style="{StaticResource CaptionTextStyle}"/>
+                        <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
+                            <Run Text="—"/>
+                            <Run Text="fps" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,1,0" Padding="12,4">
+                    <StackPanel>
+                        <TextBlock Text="수신 비트레이트" Style="{StaticResource CaptionTextStyle}"/>
+                        <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
+                            <Run Text="—"/>
+                            <Run Text="Mbps" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,0,0" Padding="12,4">
+                    <StackPanel>
+                        <TextBlock Text="디코딩 시간" Style="{StaticResource CaptionTextStyle}"/>
+                        <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
+                            <Run Text="—"/>
+                            <Run Text="ms" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+            </UniformGrid>
+        </controls:Workspace.Metrics>
+
+        <controls:Workspace.PanelAction>
+            <Button Style="{StaticResource IconButtonStyle}" Command="{Binding CopyAddressCommand}"
+                    AutomationProperties.Name="서버 주소 복사" ToolTip="서버 주소 복사">
+                <Path Style="{StaticResource IconStyle}" Data="{StaticResource CopyIcon}"/>
+            </Button>
+        </controls:Workspace.PanelAction>
 
         <controls:Workspace.SettingsPanel>
             <StackPanel>
@@ -52,10 +92,56 @@
                     <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="포트"
                              Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}"/>
                 </StackPanel>
-                <Button Margin="0,18,0,0" IsDefault="True" Style="{StaticResource PrimaryButtonStyle}"
-                        Content="{Binding ConnectionButtonText}" Command="{Binding ToggleConnectionCommand}"/>
-                <Button Margin="0,8,0,0" Style="{StaticResource SecondaryButtonStyle}"
+                <Button Margin="0,18,0,0" IsDefault="{Binding CanEditEndpoint}"
+                        AutomationProperties.Name="{Binding ConnectionButtonText}" Command="{Binding ToggleConnectionCommand}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasActiveConnection}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource NeutralButtonBrush}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource ErrorBrush}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                    <StackPanel Orientation="Horizontal">
+                        <Path Width="15" Height="15">
+                            <Path.Style>
+                                <Style TargetType="Path" BasedOn="{StaticResource IconStyle}">
+                                    <Setter Property="Data" Value="{StaticResource LinkIcon}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasActiveConnection}" Value="True">
+                                            <Setter Property="Data" Value="{StaticResource CloseIcon}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Path.Style>
+                        </Path>
+                        <TextBlock Margin="8,0,0,0" Text="{Binding ConnectionButtonText}"/>
+                    </StackPanel>
+                </Button>
+
+                <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,1,0,0"
+                        Margin="0,22,0,0" Padding="0,18,0,0">
+                    <StackPanel>
+                        <DockPanel>
+                            <TextBlock Text="연결 상태" Style="{StaticResource SecondaryTextStyle}"/>
+                            <TextBlock Text="{Binding StatusText}" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,14,0,0">
+                            <TextBlock Text="수신 해상도" Style="{StaticResource SecondaryTextStyle}"/>
+                            <TextBlock Text="—" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                        <DockPanel Margin="0,14,0,0">
+                            <TextBlock Text="영상 형식" Style="{StaticResource SecondaryTextStyle}"/>
+                            <TextBlock Text="{Binding VideoFormat}" HorizontalAlignment="Right"/>
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+                <Button Margin="0,18,0,0" Style="{StaticResource SecondaryButtonStyle}"
                         Content="화면 맞춤" IsEnabled="{Binding CanFit}" Click="OnFitClick"/>
+                <TextBlock Text="{Binding CopyFeedback}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Style="{StaticResource CaptionTextStyle}" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
         </controls:Workspace.SettingsPanel>
 

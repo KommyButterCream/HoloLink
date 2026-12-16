@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using HoloLink.Managed;
 using HoloLink.Presentation.Mvvm;
 
@@ -12,6 +13,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
 {
     private readonly Action<string, ushort> _connect;
     private readonly Func<Task> _disconnectAsync;
+    private readonly Action<string> _copyText;
 
     private string _serverAddress = "127.0.0.1";
     private string _port = "9000";
@@ -21,27 +23,43 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    public ClientMainViewModel(Action<string, ushort> connect, Func<Task> disconnectAsync)
+    public ClientMainViewModel(Action<string, ushort> connect, Func<Task> disconnectAsync, Action<string> copyText)
     {
         _connect = connect ?? throw new ArgumentNullException(nameof(connect));
         _disconnectAsync = disconnectAsync ?? throw new ArgumentNullException(nameof(disconnectAsync));
+        _copyText = copyText ?? throw new ArgumentNullException(nameof(copyText));
 
+        CopyAddressCommand = new RelayCommand(CopyAddress, () => !_isClosing && ServerEndpoint is not null);
         ToggleConnectionCommand = new AsyncCommand(
             ToggleConnectionAsync, CanToggleConnection, ReportError);
     }
 
     public AsyncCommand ToggleConnectionCommand { get; }
+    public RelayCommand CopyAddressCommand { get; }
+
+    public string? ServerEndpoint => TryGetEndpoint(out var address, out var port, out _)
+        ? $"{address}:{port}" : null;
+
+    public string VideoTitle => ConnectionState is ClientConnectionState.Idle or ClientConnectionState.Faulted
+        ? "원격 화면" : ServerAddress;
+
+    public bool HasActiveConnection => ConnectionState is ClientConnectionState.Connecting
+        or ClientConnectionState.Connected or ClientConnectionState.Disconnecting;
+
+    public string VideoFormat => ConnectionState == ClientConnectionState.Connected ? "H.264" : "—";
+
+    public string CopyFeedback { get; private set; } = string.Empty;
 
     public string ServerAddress
     {
         get => _serverAddress;
-        set => SetText(ref _serverAddress, value);
+        set => SetEndpointField(ref _serverAddress, value);
     }
 
     public string Port
     {
         get => _port;
-        set => SetText(ref _port, value);
+        set => SetEndpointField(ref _port, value);
     }
 
     public string ErrorMessage
@@ -55,9 +73,9 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     public string StatusText => ConnectionState switch
     {
         ClientConnectionState.Idle => "연결 대기",
-        ClientConnectionState.Connecting => "연결 및 첫 영상 대기 중…",
+        ClientConnectionState.Connecting => "연결 중",
         ClientConnectionState.Connected => "연결됨",
-        ClientConnectionState.Disconnecting => "연결 종료 중…",
+        ClientConnectionState.Disconnecting => "종료 중",
         ClientConnectionState.Faulted => "연결 오류",
         _ => "알 수 없음"
     };
@@ -68,7 +86,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         ClientConnectionState.Connected => "연결 해제",
         ClientConnectionState.Disconnecting => "종료 중…",
         ClientConnectionState.Faulted => "다시 연결",
-        _ => "서버 연결"
+        _ => "연결"
     };
 
     public bool CanFit =>
@@ -110,6 +128,10 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
 
         ConnectionState = state;
         OnPropertyChanged(nameof(ConnectionState));
+        OnPropertyChanged(nameof(HasActiveConnection));
+        OnPropertyChanged(nameof(VideoTitle));
+        OnPropertyChanged(nameof(VideoFormat));
+        SetCopyFeedback(string.Empty);
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(ConnectionButtonText));
         NotifyAvailabilityChanged();
@@ -142,7 +164,22 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
             return;
         }
 
-        string address = ServerAddress.Trim();
+        if (!TryGetEndpoint(out var address, out var port, out var error))
+        {
+            ErrorMessage = error;
+            return;
+        }
+
+        ServerAddress = address;
+        Port = port.ToString(CultureInfo.InvariantCulture);
+        _connect(address, port);
+    }
+
+    private bool TryGetEndpoint(out string address, out ushort port, out string error)
+    {
+        address = ServerAddress.Trim();
+        port = 0;
+        error = string.Empty;
 
         // IOCPClient가 받는 점 표기 IPv4 주소만 허용한다.
         if (!IPAddress.TryParse(address, out var ip) ||
@@ -150,24 +187,68 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
             ip.Equals(IPAddress.Any) ||
             ip.ToString() != address)
         {
-            ErrorMessage = "올바른 서버 IPv4 주소를 입력해 주세요.";
-            return;
+            error = "올바른 서버 IPv4 주소를 입력해 주세요.";
+            return false;
         }
 
         if (!ushort.TryParse(Port.Trim(), NumberStyles.None, CultureInfo.InvariantCulture,
-                out ushort port) || port == 0)
+                out port) || port == 0)
         {
-            ErrorMessage = "포트는 1부터 65535까지 입력해 주세요.";
+            error = "포트는 1부터 65535까지 입력해 주세요.";
+            return false;
+        }
+
+        return true;
+    }
+
+    private void CopyAddress()
+    {
+        if (ServerEndpoint is not { } endpoint)
+        {
             return;
         }
 
-        _connect(address, port);
+        try
+        {
+            _copyText(endpoint);
+            SetCopyFeedback("서버 주소를 복사했습니다.");
+        }
+        catch (ExternalException)
+        {
+            // 클립보드 오류가 연결 오류 메시지를 덮어쓰지 않도록 분리한다.
+            SetCopyFeedback("주소를 복사하지 못했습니다. 다시 시도해 주세요.");
+        }
+    }
+
+    private void SetCopyFeedback(string message)
+    {
+        CopyFeedback = message;
+        OnPropertyChanged(nameof(CopyFeedback));
+    }
+
+    private void SetEndpointField(ref string field, string value, [CallerMemberName] string? name = null)
+    {
+        if (field == value)
+        {
+            return;
+        }
+
+        SetText(ref field, value, name);
+        SetCopyFeedback(string.Empty);
+        if (CanEditEndpoint)
+        {
+            ErrorMessage = string.Empty;
+        }
+        OnPropertyChanged(nameof(ServerEndpoint));
+        OnPropertyChanged(nameof(VideoTitle));
+        CopyAddressCommand.NotifyCanExecuteChanged();
     }
 
     private void NotifyAvailabilityChanged()
     {
         OnPropertyChanged(nameof(CanFit));
         OnPropertyChanged(nameof(CanEditEndpoint));
+        CopyAddressCommand.NotifyCanExecuteChanged();
         ToggleConnectionCommand.NotifyCanExecuteChanged();
     }
 

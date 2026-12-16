@@ -19,7 +19,7 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
 
-        _viewModel = new ClientMainViewModel(Connect, DisconnectAsync);
+        _viewModel = new ClientMainViewModel(Connect, DisconnectAsync, Clipboard.SetText);
         DataContext = _viewModel;
         Loaded += OnLoaded;
     }
