@@ -27,6 +27,9 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     private string _bindAddress = StreamSettings.Default.BindAddress;
     private string _port = StreamSettings.Default.Port.ToString(CultureInfo.InvariantCulture);
     private uint _selectedFps = StreamSettings.Default.TargetFps;
+    private uint _targetBitrateMbps = StreamSettings.Default.BitrateMbps;
+    private DisplayOption? _selectedDisplay;
+    private bool _initialSelection = true;
     private string _settingsFeedback = string.Empty;
 
     private uint _clientCount;
@@ -61,7 +64,67 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     public RelayCommand ApplySettingsCommand { get; }
     public RelayCommand CopyAddressCommand { get; }
 
-    public IReadOnlyList<uint> FrameRates { get; } = [30, 60];
+    public IReadOnlyList<uint> FrameRates { get; } = [30, 60, 120];
+    public IReadOnlyList<DisplayOption> Displays { get; private set; } = [];
+    public string DisplayCaption => SelectedDisplay?.Caption ?? "디스플레이 선택 필요";
+
+    public DisplayOption? SelectedDisplay
+    {
+        get => _selectedDisplay;
+        set
+        {
+            if (_selectedDisplay == value)
+            {
+                return;
+            }
+
+            _selectedDisplay = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(DisplayCaption));
+            OnDraftChanged();
+        }
+    }
+
+    public void UpdateDisplays(IReadOnlyList<ServerDisplay> displays, string? queryError = null)
+    {
+        var options = displays.Select(display => new DisplayOption(display)).ToArray();
+        var previous = SelectedDisplay?.Display;
+        var selected = previous is null ? null : options.FirstOrDefault(item => item.Display.IsSameOutput(previous));
+
+        // 최초 로드 이후에는 선택한 출력이 사라져도 다른 화면으로 전환하지 않는다.
+        if (_initialSelection)
+        {
+            selected = options.Where(item => item.Display.RotationDegrees == 0)
+                .OrderByDescending(item => item.Display.IsPrimary)
+                .FirstOrDefault();
+
+            _initialSelection = false;
+            _applied = _applied with { Display = selected?.Display };
+        }
+        else if (_applied.Display is { } applied)
+        {
+            _applied = _applied with { Display = displays.FirstOrDefault(applied.IsSameOutput) };
+        }
+
+        // ItemsSource 교체 시 ComboBox가 기존 선택을 해제한 뒤 새 항목을 선택한다.
+        Displays = options;
+        OnPropertyChanged(nameof(Displays));
+        SelectedDisplay = selected;
+        OnDraftChanged();
+
+        if (queryError is not null)
+        {
+            SettingsFeedback = queryError;
+        }
+        else if (options.Length == 0)
+        {
+            SettingsFeedback = "공유 가능한 디스플레이를 찾지 못했습니다.";
+        }
+        else if (selected is null)
+        {
+            SettingsFeedback = "공유할 디스플레이를 선택해 주세요.";
+        }
+    }
 
     public uint SelectedFps
     {
@@ -83,9 +146,23 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
     public string TargetFpsText => IsCapturing ? _applied.TargetFps.ToString(CultureInfo.InvariantCulture) : "—";
 
-    // Runtime의 고정 설정이며 실제 송신량 측정값이 아니다.
-    public int TargetBitrateMbps => 40;
-    public string TargetBitrateText => IsCapturing ? TargetBitrateMbps.ToString(CultureInfo.InvariantCulture) : "—";
+    public uint TargetBitrateMbps
+    {
+        get => _targetBitrateMbps;
+        set
+        {
+            if (_targetBitrateMbps == value)
+            {
+                return;
+            }
+
+            _targetBitrateMbps = value;
+            OnPropertyChanged();
+            OnDraftChanged();
+        }
+    }
+
+    public string TargetBitrateText => IsCapturing ? _applied.BitrateMbps.ToString(CultureInfo.InvariantCulture) : "—";
 
     public string SettingsFeedback
     {
@@ -100,7 +177,9 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     private bool HasChanges =>
         BindAddress != _applied.BindAddress ||
         Port != _applied.Port.ToString(CultureInfo.InvariantCulture) ||
-        SelectedFps != _applied.TargetFps;
+        SelectedFps != _applied.TargetFps ||
+        TargetBitrateMbps != _applied.BitrateMbps ||
+        SelectedDisplay?.Display != _applied.Display;
 
     public ServerCaptureState CaptureState => _captureState;
 
@@ -291,11 +370,8 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
     private bool CanToggleCapture()
     {
-        return _isReady &&
-               !_isClosing &&
-               _captureState is ServerCaptureState.Idle
-                   or ServerCaptureState.Running
-                   or ServerCaptureState.Faulted;
+        return _isReady && !_isClosing &&
+               (IsCapturing || (CanEditSettings && SelectedDisplay?.Display.RotationDegrees == 0));
     }
 
     private async Task ToggleCaptureAsync()
@@ -310,7 +386,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
         }
 
         // 설정 적용 버튼을 누르지 않고 시작해도 동일한 검사를 거친다.
-        if (HasChanges && !TryApplySettings())
+        if (!TryApplySettings())
         {
             return;
         }
@@ -321,8 +397,15 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
     private void OnDraftChanged()
     {
-        SettingsFeedback = string.Empty;
+        SettingsFeedback = SelectedDisplay switch
+        {
+            null when Displays.Count == 0 => "디스플레이 목록을 새로 고쳐 주세요.",
+            null => "공유할 디스플레이를 선택해 주세요.",
+            { Display.RotationDegrees: > 0 } => "회전된 화면은 공유할 수 없습니다.",
+            _ => string.Empty
+        };
         ApplySettingsCommand.NotifyCanExecuteChanged();
+        ToggleCaptureCommand.NotifyCanExecuteChanged();
     }
 
     private void CopyAddress()
@@ -369,7 +452,20 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
             return false;
         }
 
-        _applied = new StreamSettings(input, port, SelectedFps);
+        if (SelectedDisplay is not { } selected || !Displays.Contains(selected) ||
+            selected.Display.RotationDegrees != 0)
+        {
+            SettingsFeedback = "회전되지 않은 디스플레이를 선택해 주세요.";
+            return false;
+        }
+
+        if (TargetBitrateMbps is < 4 or > 100)
+        {
+            SettingsFeedback = "비트레이트는 4~100 Mbps로 설정해 주세요.";
+            return false;
+        }
+
+        _applied = new StreamSettings(input, port, SelectedFps, TargetBitrateMbps, selected.Display);
         BindAddress = input;
         Port = port.ToString(CultureInfo.InvariantCulture);
         OnPropertyChanged(nameof(ServerEndpoint));

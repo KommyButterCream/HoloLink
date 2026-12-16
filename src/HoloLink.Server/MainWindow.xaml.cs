@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Interop;
 using HoloLink.Managed;
 using HoloLink.Presentation;
 using HoloLink.Server.Models;
@@ -16,6 +17,7 @@ public partial class MainWindow : Window
     private NativeVideoHost? _videoHost;
     private bool _isClosing;
     private bool _closeCompleted;
+    private bool _refreshQueued;
 
     public MainWindow()
     {
@@ -23,6 +25,48 @@ public partial class MainWindow : Window
         _viewModel = new ServerMainViewModel(StartSharing, StopCaptureAsync, Clipboard.SetText);
         DataContext = _viewModel;
         Loaded += OnLoaded;
+    }
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
+    }
+
+    private nint OnWindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        const int wmDisplayChange = 0x007E;
+        if (message == wmDisplayChange && !_refreshQueued && !_isClosing)
+        {
+            // 창 메시지 처리 중 DXGI 열거를 피하고 연속 알림을 하나로 합친다.
+            _refreshQueued = true;
+            _ = Dispatcher.InvokeAsync(() =>
+            {
+                _refreshQueued = false;
+                RefreshDisplays();
+            });
+        }
+
+        return 0;
+    }
+
+    private void OnRefreshDisplays(object sender, RoutedEventArgs e) => RefreshDisplays();
+
+    private void RefreshDisplays()
+    {
+        if (_videoHost is null || !_viewModel.CanEditSettings)
+        {
+            return;
+        }
+
+        try
+        {
+            _viewModel.UpdateDisplays(_videoHost.GetDisplays());
+        }
+        catch (Exception error)
+        {
+            _viewModel.UpdateDisplays([], error.Message);
+        }
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -72,6 +116,7 @@ public partial class MainWindow : Window
 
             _viewModel.SetReady(true);
             SynchronizeCaptureState();
+            RefreshDisplays();
         }
         catch (Exception error)
         {
@@ -105,6 +150,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        var previous = _viewModel.CaptureState;
         _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult(), _videoHost.ClientCount);
 
         if (_videoHost.CaptureState == ServerCaptureState.Faulted)
@@ -116,6 +162,12 @@ public partial class MainWindow : Window
                 _viewModel.ReportRenderError(renderResult);
             }
         }
+
+        // 송출 중에는 설정을 고정하고 중지 또는 오류 후 최신 목록을 가져온다.
+        if (previous != _viewModel.CaptureState && _viewModel.CanEditSettings)
+        {
+            RefreshDisplays();
+        }
     }
 
     private void StartSharing(StreamSettings settings)
@@ -125,15 +177,12 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("영상 호스트가 준비되지 않았습니다.");
         }
 
-        var display = _videoHost.GetDisplays().FirstOrDefault(item => item.OutputIndex == 0)
-            ?? throw new InvalidOperationException("기본 캡처 출력을 찾을 수 없습니다.");
-
         _videoHost.StartSharing(new ServerShareSettings(
-            display,
+            settings.Display ?? throw new InvalidOperationException("공유할 디스플레이를 선택해 주세요."),
             settings.BindAddress,
             settings.Port,
             settings.TargetFps,
-            checked((uint)_viewModel.TargetBitrateMbps)));
+            settings.BitrateMbps));
     }
 
     private Task StopCaptureAsync()
