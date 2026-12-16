@@ -1,67 +1,13 @@
 <Window x:Class="HoloLink.Server.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="HoloLink Server"
-        Width="{StaticResource MainWindowMinWidth}"
-        Height="{StaticResource MainWindowMinHeight}"
-        MinWidth="{StaticResource MainWindowMinWidth}"
-        MinHeight="{StaticResource MainWindowMinHeight}"
+        xmlns:controls="clr-namespace:HoloLink.Presentation.Controls;assembly=HoloLink.Presentation"
+        Title="HoloLink Server" WindowStartupLocation="CenterScreen"
         Style="{StaticResource MainWindowStyle}">
 
-    <Grid Margin="16">
-
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-            <RowDefinition Height="Auto"/>
-        </Grid.RowDefinitions>
-
-        <!-- 공유 상태 및 제어 -->
-        <Grid Grid.Row="0"
-              Margin="{StaticResource SectionBottomMargin}">
-
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*"/>
-                <ColumnDefinition Width="Auto"/>
-            </Grid.ColumnDefinitions>
-
-            <StackPanel VerticalAlignment="Center">
-
-                <TextBlock Text="화면 공유"
-                           Style="{StaticResource HeadingTextStyle}"/>
-
-                <StackPanel Orientation="Horizontal"
-                            Margin="0,6,0,0">
-
-                    <Label Content="{Binding StatusText}" VerticalAlignment="Center">
-                        <Label.Style>
-                            <Style TargetType="Label" BasedOn="{StaticResource StatusBadgeStyle}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsCapturing}" Value="True">
-                                        <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}"/>
-                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Label.Style>
-                    </Label>
-
-                    <TextBlock VerticalAlignment="Center" Text=" · "
-                               Foreground="{DynamicResource SecondaryTextBrush}"/>
-
-                    <TextBlock VerticalAlignment="Center" Text="{Binding ClientCountText}"
-                               Style="{StaticResource SecondaryTextStyle}"/>
-
-                </StackPanel>
-            </StackPanel>
-
-            <Button Grid.Column="1"
-                    Width="{StaticResource PrimaryButtonWidth}"
-                    Height="{StaticResource PrimaryButtonHeight}"
-                    VerticalAlignment="Center"
-                    Content="{Binding ActionText}"
-                    Command="{Binding ToggleCaptureCommand}">
+    <controls:Workspace Role="Server" VideoTitle="공유 화면">
+        <controls:Workspace.PrimaryAction>
+            <Button Content="{Binding ActionText}" Command="{Binding ToggleCaptureCommand}">
                 <Button.Style>
                     <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
                         <Style.Triggers>
@@ -73,67 +19,41 @@
                     </Style>
                 </Button.Style>
             </Button>
-        </Grid>
+        </controls:Workspace.PrimaryAction>
 
-        <!-- 서버 설정 -->
-        <Border Grid.Row="1"
-                Style="{StaticResource CardStyle}"
-                Margin="{StaticResource SectionBottomMargin}">
+        <controls:Workspace.StatusBadge>
+            <Label Content="{Binding StatusText}" VerticalAlignment="Center">
+                <Label.Style>
+                    <Style TargetType="Label" BasedOn="{StaticResource StatusBadgeStyle}">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsCapturing}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}"/>
+                                <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Label.Style>
+            </Label>
+        </controls:Workspace.StatusBadge>
 
-            <StackPanel Orientation="Horizontal"
-                        IsEnabled="{Binding CanEditSettings}">
+        <controls:Workspace.VideoCaption>
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource SecondaryTextStyle}" Text="{Binding ClientCountText}"/>
+                <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="디스플레이 1"/>
+            </DockPanel>
+        </controls:Workspace.VideoCaption>
 
-                <TextBlock Text="서버 IP"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource PrimaryTextBrush}"
-                           Margin="0,0,10,0"/>
-
-                <TextBox Width="180"
-                         MaxLength="15"
-                         Style="{StaticResource SettingInputStyle}"
-                         Text="{Binding BindAddress, UpdateSourceTrigger=PropertyChanged}"/>
-
-                <TextBlock Text="Port"
-                           VerticalAlignment="Center"
-                           Foreground="{DynamicResource PrimaryTextBrush}"
-                           Margin="24,0,10,0"/>
-
-                <TextBox Width="100"
-                         MaxLength="5"
-                         Style="{StaticResource SettingInputStyle}"
-                         Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}"/>
-
+        <controls:Workspace.SettingsPanel>
+            <StackPanel IsEnabled="{Binding CanEditSettings}">
+                <TextBlock Text="서버 IP" Style="{StaticResource FieldLabelStyle}"/>
+                <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="서버 IP"
+                         MaxLength="15" Text="{Binding BindAddress, UpdateSourceTrigger=PropertyChanged}"/>
+                <TextBlock Text="포트" Style="{StaticResource FieldLabelStyle}" Margin="0,16,0,6"/>
+                <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="포트"
+                         MaxLength="5" Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}"/>
             </StackPanel>
-        </Border>
+        </controls:Workspace.SettingsPanel>
 
-        <!-- 영상 출력 영역 -->
-        <Border x:Name="VideoContainer"
-                Grid.Row="2"
-                Background="{DynamicResource VideoBackgroundBrush}"
-                BorderBrush="{DynamicResource CardBorderBrush}"
-                BorderThickness="1"/>
-
-        <!-- 오류 메시지 -->
-        <TextBlock Grid.Row="3"
-                   Margin="0,12,0,0"
-                   Text="{Binding ErrorMessage}"
-                   TextWrapping="Wrap"
-                   Foreground="{DynamicResource ErrorBrush}">
-
-            <TextBlock.Style>
-                <Style TargetType="TextBlock">
-                    <Setter Property="Visibility" Value="Visible"/>
-
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding ErrorMessage}"
-                                     Value="">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </TextBlock.Style>
-
-        </TextBlock>
-
-    </Grid>
+        <Border x:Name="VideoContainer" Style="{StaticResource VideoContainerStyle}"/>
+    </controls:Workspace>
 </Window>

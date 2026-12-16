@@ -1,0 +1,130 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="clr-namespace:HoloLink.Presentation.Controls">
+
+    <Style TargetType="controls:Workspace">
+        <Setter Property="Focusable" Value="False"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="controls:Workspace">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="{DynamicResource NavigationWidth}"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <!-- 배경을 칠하지 않아 타이틀바와 동일한 창 배경이 이어진다. -->
+                        <DockPanel Margin="13,20,13,16" LastChildFill="False" AutomationProperties.Name="주 메뉴">
+                            <RadioButton DockPanel.Dock="Top" IsChecked="True" Style="{DynamicResource NavigationItemStyle}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{DynamicResource IconStyle}" Data="{DynamicResource GridIcon}"/>
+                                    <TextBlock x:Name="Home" Margin="12,0,0,0" Text="화면 공유"/>
+                                </StackPanel>
+                            </RadioButton>
+                            <!-- 보조 창은 각각의 기능을 연결할 때 활성화한다. -->
+                            <Button DockPanel.Dock="Top" Style="{DynamicResource NavigationButtonStyle}" IsEnabled="False">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path x:Name="DetailsIcon" Style="{DynamicResource IconStyle}" Data="{DynamicResource DevicesIcon}"/>
+                                    <TextBlock x:Name="Details" Margin="12,0,0,0" Text="연결된 기기"/>
+                                </StackPanel>
+                            </Button>
+                            <Button DockPanel.Dock="Top" Style="{DynamicResource NavigationButtonStyle}" IsEnabled="False">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{DynamicResource IconStyle}" Data="{DynamicResource ActivityIcon}"/>
+                                    <TextBlock Margin="12,0,0,0" Text="활동 기록"/>
+                                </StackPanel>
+                            </Button>
+                            <Button DockPanel.Dock="Bottom" Style="{DynamicResource NavigationButtonStyle}" IsEnabled="False">
+                                <StackPanel Orientation="Horizontal">
+                                    <Path Style="{DynamicResource IconStyle}" Data="{DynamicResource SettingsIcon}"/>
+                                    <TextBlock Margin="12,0,0,0" Text="환경 설정"/>
+                                </StackPanel>
+                            </Button>
+                        </DockPanel>
+
+                        <Border Grid.Column="1" Margin="0,8,8,8" Padding="30,30,30,16"
+                                Background="{DynamicResource ContentBackgroundBrush}"
+                                BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
+                                CornerRadius="{DynamicResource CardCornerRadius}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="{DynamicResource ColumnGap}"/>
+                                    <ColumnDefinition Width="{DynamicResource SettingsPanelWidth}"/>
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
+                                </Grid.RowDefinitions>
+
+                                <DockPanel Grid.ColumnSpan="3" Margin="0,0,0,26">
+                                    <ContentPresenter DockPanel.Dock="Right" Content="{TemplateBinding PrimaryAction}"
+                                                      Width="{DynamicResource PrimaryButtonWidth}"
+                                                      Height="{DynamicResource PrimaryButtonHeight}"/>
+                                    <TextBlock Text="{Binding Text, ElementName=Home}" VerticalAlignment="Center"
+                                               Style="{DynamicResource HeadingTextStyle}"/>
+                                </DockPanel>
+
+                                <Grid Grid.Row="1">
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition Height="39"/>
+                                        <RowDefinition Height="*"/>
+                                        <RowDefinition Height="37"/>
+                                    </Grid.RowDefinitions>
+
+                                    <DockPanel Margin="0,0,0,13">
+                                        <ContentPresenter DockPanel.Dock="Right" Content="{TemplateBinding StatusBadge}"
+                                                          VerticalAlignment="Center"/>
+                                        <TextBlock Text="{TemplateBinding VideoTitle}" Margin="0,0,12,0"
+                                                   Style="{DynamicResource SectionTitleTextStyle}"
+                                                   VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                                    </DockPanel>
+
+                                    <!-- 네이티브 자식 창 위에 WPF 컨트롤을 겹치지 않는다. -->
+                                    <ContentPresenter Grid.Row="1" ContentSource="Content"/>
+                                    <Border Grid.Row="2" Background="{DynamicResource CardBackgroundBrush}"
+                                            CornerRadius="0,0,9,9" Padding="14,0">
+                                        <ContentPresenter Content="{TemplateBinding VideoCaption}" VerticalAlignment="Center"/>
+                                    </Border>
+                                </Grid>
+
+                                <Border Grid.Row="1" Grid.Column="2" Style="{DynamicResource CardStyle}" Padding="18"
+                                        VerticalAlignment="Top">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                        <StackPanel>
+                                            <TextBlock x:Name="PanelTitle" Text="송출 설정" Margin="0,0,0,18"
+                                                       Style="{DynamicResource SectionTitleTextStyle}"/>
+                                            <ContentPresenter Content="{TemplateBinding SettingsPanel}"/>
+                                            <TextBlock Text="{Binding ErrorMessage}" TextWrapping="Wrap"
+                                                       Foreground="{DynamicResource ErrorBrush}">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Margin" Value="0,14,0,0"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding ErrorMessage}" Value="">
+                                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </StackPanel>
+                                    </ScrollViewer>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="Role" Value="Client">
+                            <Setter TargetName="Home" Property="Text" Value="원격 화면"/>
+                            <Setter TargetName="Details" Property="Text" Value="연결 정보"/>
+                            <Setter TargetName="DetailsIcon" Property="Data" Value="{DynamicResource LinkIcon}"/>
+                            <Setter TargetName="PanelTitle" Property="Text" Value="서버 연결"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+</ResourceDictionary>

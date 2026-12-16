@@ -12,9 +12,14 @@
         <ResourceDictionary Source="../Styles/Navigation.xaml"/>
         <ResourceDictionary Source="../Styles/Inputs.xaml"/>
         <ResourceDictionary Source="../Styles/Tracks.xaml"/>
+        <ResourceDictionary Source="../Controls/Workspace.xaml"/>
     </ResourceDictionary.MergedDictionaries>
 
     <Style x:Key="MainWindowStyle" TargetType="Window">
+        <Setter Property="Width" Value="{StaticResource MainWindowMinWidth}"/>
+        <Setter Property="Height" Value="{StaticResource MainWindowMinHeight}"/>
+        <Setter Property="MinWidth" Value="{StaticResource MainWindowMinWidth}"/>
+        <Setter Property="MinHeight" Value="{StaticResource MainWindowMinHeight}"/>
         <Setter Property="Background" Value="{DynamicResource WindowBackgroundBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}"/>
@@ -36,9 +41,7 @@
                         <AdornerDecorator>
                             <DockPanel>
                                 <controls:TitleBar DockPanel.Dock="Top"/>
-                                <Border Background="{DynamicResource ContentBackgroundBrush}">
-                                    <ContentPresenter/>
-                                </Border>
+                                <ContentPresenter/>
                             </DockPanel>
                         </AdornerDecorator>
                     </Border>
