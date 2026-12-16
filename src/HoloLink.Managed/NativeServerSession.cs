@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Text;
 using HoloLink.Managed.Interop;
 
 namespace HoloLink.Managed;
@@ -121,32 +122,82 @@ public sealed class NativeServerSession : IDisposable
         ThrowIfFailed(result, "캡처 시작 요청");
     }
 
-    public void StartSharing(uint outputIndex, uint targetFps, string bindAddress, ushort port)
+    public unsafe IReadOnlyList<ServerDisplay> GetDisplays()
     {
         VerifyAccessAndLifetime();
 
-        ArgumentException.ThrowIfNullOrWhiteSpace(bindAddress);
+        const int insufficientBuffer = unchecked((int)0x8007007A);
+        int result = NativeMethods.ServerGetDisplays(_handle, null, 0, out uint count);
+        ThrowIfFailed(result, "디스플레이 수 조회");
 
-        if (bindAddress.Contains('\0'))
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            if (count == 0)
+            {
+                return Array.Empty<ServerDisplay>();
+            }
+
+            var buffer = new NativeDisplayInfo[checked((int)count)];
+            fixed (NativeDisplayInfo* displays = buffer)
+            {
+                result = NativeMethods.ServerGetDisplays(_handle, displays, (uint)buffer.Length, out count);
+            }
+
+            // 두 호출 사이에 모니터가 추가되면 새로 받은 개수로 다시 할당한다.
+            if (result == insufficientBuffer)
+            {
+                continue;
+            }
+
+            ThrowIfFailed(result, "디스플레이 목록 조회");
+            var items = new ServerDisplay[checked((int)count)];
+            for (int i = 0; i < items.Length; ++i)
+            {
+                items[i] = new ServerDisplay(buffer[i]);
+            }
+
+            return items;
+        }
+
+        throw new InvalidOperationException("디스플레이 구성이 변경되었습니다. 다시 조회해 주세요.");
+    }
+
+    public unsafe void StartSharing(ServerShareSettings settings)
+    {
+        VerifyAccessAndLifetime();
+        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(settings.Display);
+        ArgumentException.ThrowIfNullOrWhiteSpace(settings.BindAddress);
+
+        if (settings.BindAddress.Contains('\0'))
         {
             throw new ArgumentException(
                 "IP 주소에 잘못된 문자가 포함되어 있습니다.",
-                nameof(bindAddress));
+                nameof(settings));
         }
 
-        if (port == 0)
+        if (settings.Port == 0 || settings.TargetFps is < 1 or > 240 ||
+            settings.BitrateMbps is < 4 or > 100)
         {
-            throw new ArgumentOutOfRangeException(nameof(port));
+            throw new ArgumentOutOfRangeException(nameof(settings), "포트, FPS 또는 비트레이트 범위를 확인해 주세요.");
         }
 
-        int result = NativeMethods.ServerStartSharing(
-            _handle,
-            outputIndex,
-            targetFps,
-            bindAddress,
-            port);
+        // Runtime이 호출 중 주소를 복사하므로 반환 후에는 배열을 고정할 필요가 없다.
+        byte[] address = Encoding.UTF8.GetBytes(settings.BindAddress + '\0');
+        fixed (byte* bindAddress = address)
+        {
+            var config = new NativeServerConfig
+            {
+                Display = settings.Display.Snapshot,
+                TargetFps = settings.TargetFps,
+                BitrateBps = checked(settings.BitrateMbps * 1_000_000U),
+                BindAddress = bindAddress,
+                Port = settings.Port
+            };
 
-        ThrowIfFailed(result, "화면 공유 시작 요청");
+            int result = NativeMethods.ServerStartSharing(_handle, &config);
+            ThrowIfFailed(result, "화면 공유 시작 요청");
+        }
     }
 
     public uint GetClientCount()

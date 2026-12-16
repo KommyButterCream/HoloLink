@@ -64,14 +64,17 @@ internal static partial class NativeMethods
         uint outputIndex,
         uint targetFps);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStartSharing", StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetDisplays")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int ServerStartSharing(
+    internal static unsafe partial int ServerGetDisplays(
         nint server,
-        uint outputIndex,
-        uint targetFps,
-        string bindAddress,
-        ushort port);
+        NativeDisplayInfo* displays,
+        uint capacity,
+        out uint count);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStartSharing")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static unsafe partial int ServerStartSharing(nint server, NativeServerConfig* config);
 
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetClientCount")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

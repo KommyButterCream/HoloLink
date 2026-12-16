@@ -77,11 +77,17 @@ public sealed class NativeVideoHost : HwndHost
         SetCaptureState(ServerCaptureState.Starting, 0);
     }
 
-    public void StartSharing(string bindAddress, ushort port, uint outputIndex = 0, uint targetFps = 60)
+    public IReadOnlyList<ServerDisplay> GetDisplays()
+    {
+        VerifyAccess();
+        return GetServer().GetDisplays();
+    }
+
+    public void StartSharing(ServerShareSettings settings)
     {
         VerifyAccess();
 
-        GetServer().StartSharing(outputIndex, targetFps, bindAddress, port);
+        GetServer().StartSharing(settings);
 
         SetCaptureState(ServerCaptureState.Starting, 0);
     }

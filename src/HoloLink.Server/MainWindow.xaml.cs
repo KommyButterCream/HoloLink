@@ -125,7 +125,15 @@ public partial class MainWindow : Window
             throw new InvalidOperationException("영상 호스트가 준비되지 않았습니다.");
         }
 
-        _videoHost.StartSharing(settings.BindAddress, settings.Port, outputIndex: 0, targetFps: settings.TargetFps);
+        var display = _videoHost.GetDisplays().FirstOrDefault(item => item.OutputIndex == 0)
+            ?? throw new InvalidOperationException("기본 캡처 출력을 찾을 수 없습니다.");
+
+        _videoHost.StartSharing(new ServerShareSettings(
+            display,
+            settings.BindAddress,
+            settings.Port,
+            settings.TargetFps,
+            checked((uint)_viewModel.TargetBitrateMbps)));
     }
 
     private Task StopCaptureAsync()
