@@ -3,10 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="HoloLink Client" Width="1024" Height="680"
         MinWidth="680" MinHeight="420" WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource WindowBackgroundBrush}"
-        Foreground="{DynamicResource PrimaryTextBrush}"
-        FontFamily="{StaticResource AppFontFamily}"
-        FontSize="{StaticResource BodyFontSize}">
+        Style="{StaticResource MainWindowStyle}">
 
     <Grid Margin="24">
         <Grid.RowDefinitions>

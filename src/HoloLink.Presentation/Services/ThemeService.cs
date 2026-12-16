@@ -35,6 +35,9 @@ public sealed class ThemeService
             Source = new Uri($"/HoloLink.Presentation;component/Themes/{theme}.xaml", UriKind.Relative)
         };
 
+        // 창 배경도 브러시와 같은 시점에 갱신한다.
+        next["WindowTheme"] = theme;
+
         // 공통 크기와 스타일은 유지하고 이 서비스가 등록한 색상 사전만 교체한다.
         var dictionaries = app.Resources.MergedDictionaries;
         if (_palette is null)

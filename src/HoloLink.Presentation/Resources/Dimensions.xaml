@@ -6,6 +6,7 @@
     <sys:Double x:Key="MainWindowMinWidth">1200</sys:Double>
     <sys:Double x:Key="MainWindowMinHeight">800</sys:Double>
     <sys:Double x:Key="TitleBarHeight">38</sys:Double>
+    <sys:Double x:Key="CaptionButtonWidth">44</sys:Double>
     <GridLength x:Key="NavigationWidth">202</GridLength>
     <GridLength x:Key="SettingsPanelWidth">266</GridLength>
     <GridLength x:Key="ColumnGap">20</GridLength>
