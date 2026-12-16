@@ -71,6 +71,8 @@
                                         <RowDefinition Height="39"/>
                                         <RowDefinition Height="*"/>
                                         <RowDefinition Height="37"/>
+                                        <!-- 양쪽 앱의 영상 크기를 동일하게 유지한다. -->
+                                        <RowDefinition Height="80"/>
                                     </Grid.RowDefinitions>
 
                                     <DockPanel Margin="0,0,0,13">
@@ -87,6 +89,7 @@
                                             CornerRadius="0,0,9,9" Padding="14,0">
                                         <ContentPresenter Content="{TemplateBinding VideoCaption}" VerticalAlignment="Center"/>
                                     </Border>
+                                    <ContentPresenter Grid.Row="3" Margin="0,18,0,0" Content="{TemplateBinding Metrics}"/>
                                 </Grid>
 
                                 <Border Grid.Row="1" Grid.Column="2" Style="{DynamicResource CardStyle}" Padding="18"

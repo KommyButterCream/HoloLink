@@ -37,20 +37,138 @@
         </controls:Workspace.StatusBadge>
 
         <controls:Workspace.VideoCaption>
-            <DockPanel>
-                <TextBlock DockPanel.Dock="Right" Style="{StaticResource SecondaryTextStyle}" Text="{Binding ClientCountText}"/>
-                <TextBlock Style="{StaticResource SecondaryTextStyle}" Text="디스플레이 1"/>
-            </DockPanel>
+            <StackPanel Orientation="Horizontal">
+                <Path Style="{StaticResource IconStyle}" Data="{StaticResource ScreenIcon}" Width="14" Height="14"/>
+                <TextBlock Style="{StaticResource SecondaryTextStyle}" Margin="8,0,0,0" Text="디스플레이 1"/>
+            </StackPanel>
         </controls:Workspace.VideoCaption>
 
+        <controls:Workspace.Metrics>
+            <UniformGrid Rows="1" Columns="3">
+                <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,1,0" Padding="12,4">
+                    <StackPanel>
+                        <TextBlock Text="목표 프레임률" Style="{StaticResource CaptionTextStyle}"/>
+                        <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
+                            <Run Text="{Binding TargetFpsText, Mode=OneWay}"/>
+                            <Run Text="fps" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,1,0" Padding="12,4">
+                    <StackPanel>
+                        <TextBlock Text="목표 비트레이트" Style="{StaticResource CaptionTextStyle}"/>
+                        <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
+                            <Run Text="{Binding TargetBitrateText, Mode=OneWay}"/>
+                            <Run Text="Mbps" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        </TextBlock>
+                    </StackPanel>
+                </Border>
+                <StackPanel Margin="12,4">
+                    <TextBlock Text="연결" Style="{StaticResource CaptionTextStyle}"/>
+                    <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
+                        <Run Text="{Binding ClientCount, Mode=OneWay}"/>
+                        <Run Text="대" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                    </TextBlock>
+                </StackPanel>
+            </UniformGrid>
+        </controls:Workspace.Metrics>
+
         <controls:Workspace.SettingsPanel>
-            <StackPanel IsEnabled="{Binding CanEditSettings}">
-                <TextBlock Text="서버 IP" Style="{StaticResource FieldLabelStyle}"/>
-                <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="서버 IP"
-                         MaxLength="15" Text="{Binding BindAddress, UpdateSourceTrigger=PropertyChanged}"/>
-                <TextBlock Text="포트" Style="{StaticResource FieldLabelStyle}" Margin="0,16,0,6"/>
-                <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="포트"
-                         MaxLength="5" Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}"/>
+            <StackPanel>
+                <!-- 복사는 공유 중에도 가능하며 편집 중인 값과 적용된 주소를 구분한다. -->
+                <TextBlock Text="적용된 서버 주소" Style="{StaticResource FieldLabelStyle}"/>
+                <Border Background="{DynamicResource InputBackgroundBrush}" CornerRadius="{StaticResource ControlCornerRadius}"
+                        Margin="{StaticResource SectionBottomMargin}" Padding="10,2,2,2">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}"
+                                ToolTip="서버 주소 복사" AutomationProperties.Name="서버 주소 복사"
+                                Command="{Binding CopyAddressCommand}">
+                            <Path Style="{StaticResource IconStyle}" Data="{StaticResource CopyIcon}"/>
+                        </Button>
+                        <TextBlock Text="{Binding ServerEndpoint}" VerticalAlignment="Center" FontSize="13"
+                                   FontFamily="Consolas" TextTrimming="CharacterEllipsis" ToolTip="{Binding ServerEndpoint}"/>
+                    </DockPanel>
+                </Border>
+
+                <TextBlock Text="모든 인터페이스에서 수신합니다. 접속할 때는 서버 PC의 실제 IP를 사용하세요."
+                           TextWrapping="Wrap" Margin="{StaticResource SectionBottomMargin}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource CaptionTextStyle}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding BindsAllInterfaces}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <StackPanel IsEnabled="{Binding CanEditSettings}">
+                    <Grid Margin="{StaticResource SectionBottomMargin}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="70"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="서버 IP" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="서버 IP"
+                                     FontSize="13" Padding="6,0" Text="{Binding BindAddress, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="포트" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="포트"
+                                     Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="공유할 디스플레이" Style="{StaticResource FieldLabelStyle}"/>
+                    <TextBox Style="{StaticResource SettingInputStyle}" Margin="{StaticResource SectionBottomMargin}"
+                             Text="디스플레이 1" IsReadOnly="True" AutomationProperties.Name="공유할 디스플레이"/>
+
+                    <Grid Margin="{StaticResource SectionBottomMargin}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="10"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="프레임률" Style="{StaticResource FieldLabelStyle}"/>
+                            <ComboBox Style="{StaticResource SettingComboBoxStyle}" AutomationProperties.Name="프레임률"
+                                      ItemsSource="{Binding FrameRates}" SelectedItem="{Binding SelectedFps, Mode=TwoWay}">
+                                <ComboBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding StringFormat={}{0} fps}"/>
+                                    </DataTemplate>
+                                </ComboBox.ItemTemplate>
+                            </ComboBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="코덱" Style="{StaticResource FieldLabelStyle}"/>
+                            <TextBox Style="{StaticResource SettingInputStyle}" IsReadOnly="True"
+                                     Text="H.264" AutomationProperties.Name="코덱"/>
+                        </StackPanel>
+                    </Grid>
+
+                    <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" FontWeight="SemiBold"
+                                   Text="{Binding TargetBitrateMbps, StringFormat={}{0} Mbps}"/>
+                        <TextBlock Text="목표 비트레이트" Style="{StaticResource FieldLabelStyle}"/>
+                    </DockPanel>
+                    <Slider Style="{StaticResource SettingSliderStyle}" Minimum="4" Maximum="30"
+                            IsEnabled="False" Value="{Binding TargetBitrateMbps, Mode=OneWay}"
+                            AutomationProperties.Name="목표 비트레이트"/>
+                    <DockPanel Margin="{StaticResource SectionBottomMargin}">
+                        <TextBlock DockPanel.Dock="Right" Text="30 Mbps" Style="{StaticResource CaptionTextStyle}"/>
+                        <TextBlock Text="4 Mbps" Style="{StaticResource CaptionTextStyle}"/>
+                    </DockPanel>
+                    <Button Content="설정 적용" Style="{StaticResource SecondaryButtonStyle}"
+                            Command="{Binding ApplySettingsCommand}"/>
+                </StackPanel>
+
+                <TextBlock Text="{Binding SettingsFeedback}" TextWrapping="Wrap" Margin="0,8,0,0"
+                           Style="{StaticResource CaptionTextStyle}" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
         </controls:Workspace.SettingsPanel>
 

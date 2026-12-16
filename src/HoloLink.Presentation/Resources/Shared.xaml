@@ -16,6 +16,9 @@
     </ResourceDictionary.MergedDictionaries>
 
     <Style x:Key="MainWindowStyle" TargetType="Window">
+        <!-- 창 버튼은 공통 TitleBar에서만 그린다. -->
+        <Setter Property="WindowStyle" Value="None"/>
+        <Setter Property="ResizeMode" Value="CanResize"/>
         <Setter Property="Width" Value="{StaticResource MainWindowMinWidth}"/>
         <Setter Property="Height" Value="{StaticResource MainWindowMinHeight}"/>
         <Setter Property="MinWidth" Value="{StaticResource MainWindowMinWidth}"/>

@@ -53,6 +53,15 @@ public sealed class Workspace : ContentControl
         set => SetValue(VideoCaptionProperty, value);
     }
 
+    public static readonly DependencyProperty MetricsProperty =
+        DependencyProperty.Register(nameof(Metrics), typeof(UIElement), typeof(Workspace));
+
+    public UIElement? Metrics
+    {
+        get => (UIElement?)GetValue(MetricsProperty);
+        set => SetValue(MetricsProperty, value);
+    }
+
     public static readonly DependencyProperty SettingsPanelProperty =
         DependencyProperty.Register(nameof(SettingsPanel), typeof(UIElement), typeof(Workspace));
 

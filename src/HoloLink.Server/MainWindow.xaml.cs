@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using HoloLink.Managed;
 using HoloLink.Presentation;
+using HoloLink.Server.Models;
 using HoloLink.Server.ViewModels;
 
 namespace HoloLink.Server;
@@ -19,7 +20,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _viewModel = new ServerMainViewModel(StartSharing, StopCaptureAsync);
+        _viewModel = new ServerMainViewModel(StartSharing, StopCaptureAsync, Clipboard.SetText);
         DataContext = _viewModel;
         Loaded += OnLoaded;
     }
@@ -117,15 +118,14 @@ public partial class MainWindow : Window
         }
     }
 
-    private void StartSharing(string bindAddress, ushort port)
+    private void StartSharing(StreamSettings settings)
     {
         if (_videoHost is null)
         {
             throw new InvalidOperationException("영상 호스트가 준비되지 않았습니다.");
         }
 
-        // 현재는 기본 출력의 60FPS 캡처로 고정한다.
-        _videoHost.StartSharing(bindAddress, port, outputIndex: 0, targetFps: 60);
+        _videoHost.StartSharing(settings.BindAddress, settings.Port, outputIndex: 0, targetFps: settings.TargetFps);
     }
 
     private Task StopCaptureAsync()

@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using HoloLink.Managed;
+using HoloLink.Server.Models;
 using HoloLink.Presentation.Mvvm;
 
 namespace HoloLink.Server.ViewModels;
@@ -13,7 +14,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     private const int DxgiErrorAccessLost = unchecked((int)0x887A0026);
     private const int InvalidFrameSize = unchecked((int)0x88982F51);
 
-    private readonly Action<string, ushort> _startSharing;
+    private readonly Action<StreamSettings> _startSharing;
     private readonly Func<Task> _stopCaptureAsync;
 
     private ServerCaptureState _captureState = ServerCaptureState.Idle;
@@ -21,20 +22,31 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     private bool _isReady;
     private bool _isClosing;
 
-    private string _bindAddress = "127.0.0.1";
-    private string _port = "9000";
+    private readonly Action<string> _copyText;
+    private StreamSettings _applied = StreamSettings.Default;
+    private string _bindAddress = StreamSettings.Default.BindAddress;
+    private string _port = StreamSettings.Default.Port.ToString(CultureInfo.InvariantCulture);
+    private uint _selectedFps = StreamSettings.Default.TargetFps;
+    private string _settingsFeedback = string.Empty;
 
     private uint _clientCount;
 
     private string _errorMessage = string.Empty;
 
-    public ServerMainViewModel(Action<string, ushort> startSharing, Func<Task> stopCaptureAsync)
+    public ServerMainViewModel(
+        Action<StreamSettings> startSharing,
+        Func<Task> stopCaptureAsync,
+        Action<string> copyText)
     {
         _startSharing = startSharing
             ?? throw new ArgumentNullException(nameof(startSharing));
 
         _stopCaptureAsync = stopCaptureAsync
             ?? throw new ArgumentNullException(nameof(stopCaptureAsync));
+
+        _copyText = copyText ?? throw new ArgumentNullException(nameof(copyText));
+        ApplySettingsCommand = new RelayCommand(() => TryApplySettings(), () => CanEditSettings && HasChanges);
+        CopyAddressCommand = new RelayCommand(CopyAddress, () => !_isClosing && !BindsAllInterfaces);
 
         ToggleCaptureCommand = new AsyncCommand(
             ToggleCaptureAsync,
@@ -45,6 +57,50 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public AsyncCommand ToggleCaptureCommand { get; }
+
+    public RelayCommand ApplySettingsCommand { get; }
+    public RelayCommand CopyAddressCommand { get; }
+
+    public IReadOnlyList<uint> FrameRates { get; } = [30, 60];
+
+    public uint SelectedFps
+    {
+        get => _selectedFps;
+        set
+        {
+            if (_selectedFps != value)
+            {
+                _selectedFps = value;
+                OnPropertyChanged();
+                OnDraftChanged();
+            }
+        }
+    }
+
+    public bool BindsAllInterfaces => _applied.BindAddress == IPAddress.Any.ToString();
+
+    public string ServerEndpoint => $"{_applied.BindAddress}:{_applied.Port}";
+
+    public string TargetFpsText => IsCapturing ? _applied.TargetFps.ToString(CultureInfo.InvariantCulture) : "—";
+
+    // Runtime의 고정 설정이며 실제 송신량 측정값이 아니다.
+    public int TargetBitrateMbps => 20;
+    public string TargetBitrateText => IsCapturing ? TargetBitrateMbps.ToString(CultureInfo.InvariantCulture) : "—";
+
+    public string SettingsFeedback
+    {
+        get => _settingsFeedback;
+        private set
+        {
+            _settingsFeedback = value;
+            OnPropertyChanged();
+        }
+    }
+
+    private bool HasChanges =>
+        BindAddress != _applied.BindAddress ||
+        Port != _applied.Port.ToString(CultureInfo.InvariantCulture) ||
+        SelectedFps != _applied.TargetFps;
 
     public ServerCaptureState CaptureState => _captureState;
 
@@ -68,6 +124,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
             _bindAddress = value;
             OnPropertyChanged();
+            OnDraftChanged();
         }
     }
 
@@ -83,6 +140,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
             _port = value;
             OnPropertyChanged();
+            OnDraftChanged();
         }
     }
 
@@ -99,11 +157,8 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
             _clientCount = value;
 
             OnPropertyChanged();
-            OnPropertyChanged(nameof(ClientCountText));
         }
     }
-
-    public string ClientCountText => $"연결 {ClientCount}대";
 
     public string ActionText
     {
@@ -254,15 +309,46 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
             return;
         }
 
+        // 설정 적용 버튼을 누르지 않고 시작해도 동일한 검사를 거친다.
+        if (HasChanges && !TryApplySettings())
+        {
+            return;
+        }
+
+        SettingsFeedback = string.Empty;
+        _startSharing(_applied);
+    }
+
+    private void OnDraftChanged()
+    {
+        SettingsFeedback = string.Empty;
+        ApplySettingsCommand.NotifyCanExecuteChanged();
+    }
+
+    private void CopyAddress()
+    {
+        try
+        {
+            _copyText(ServerEndpoint);
+            SettingsFeedback = "서버 주소를 복사했습니다.";
+        }
+        catch (System.Runtime.InteropServices.ExternalException)
+        {
+            SettingsFeedback = "클립보드를 사용할 수 없습니다. 다시 시도해 주세요.";
+        }
+    }
+
+    private bool TryApplySettings()
+    {
         // 축약 주소가 의도치 않은 바인딩 주소로 변환되지 않도록 네 옥텟을 확인한다.
         string input = BindAddress.Trim();
         if (!IPAddress.TryParse(input, out IPAddress? address) ||
             address.AddressFamily != AddressFamily.InterNetwork ||
             address.ToString() != input)
         {
-            ErrorMessage = "올바른 IPv4 주소를 입력해 주세요.";
+            SettingsFeedback = "올바른 IPv4 주소를 입력해 주세요.";
 
-            return;
+            return false;
         }
 
         if (!ushort.TryParse(
@@ -272,12 +358,26 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
                 out ushort port) ||
             port == 0)
         {
-            ErrorMessage = "포트는 1부터 65535까지 입력해 주세요.";
+            SettingsFeedback = "포트는 1부터 65535까지 입력해 주세요.";
 
-            return;
+            return false;
         }
 
-        _startSharing(address.ToString(), port);
+        if (!FrameRates.Contains(SelectedFps))
+        {
+            SettingsFeedback = "프레임률을 선택해 주세요.";
+            return false;
+        }
+
+        _applied = new StreamSettings(input, port, SelectedFps);
+        BindAddress = input;
+        Port = port.ToString(CultureInfo.InvariantCulture);
+        OnPropertyChanged(nameof(ServerEndpoint));
+        OnPropertyChanged(nameof(BindsAllInterfaces));
+        ApplySettingsCommand.NotifyCanExecuteChanged();
+        CopyAddressCommand.NotifyCanExecuteChanged();
+        SettingsFeedback = "설정을 적용했습니다.";
+        return true;
     }
 
     private void RefreshState()
@@ -288,6 +388,10 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ActionText));
         OnPropertyChanged(nameof(StatusText));
 
+        OnPropertyChanged(nameof(TargetFpsText));
+        OnPropertyChanged(nameof(TargetBitrateText));
+        ApplySettingsCommand.NotifyCanExecuteChanged();
+        CopyAddressCommand.NotifyCanExecuteChanged();
         ToggleCaptureCommand.NotifyCanExecuteChanged();
     }
 
