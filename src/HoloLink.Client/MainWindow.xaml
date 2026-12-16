@@ -3,25 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="HoloLink Client" Width="1024" Height="680"
         MinWidth="680" MinHeight="420" WindowStartupLocation="CenterScreen"
-        Background="#1E1F22" Foreground="#F2F3F5"
-        FontFamily="Segoe UI, Malgun Gothic" FontSize="14">
-
-    <Window.Resources>
-        <Style TargetType="TextBox">
-            <Setter Property="Height" Value="36"/>
-            <Setter Property="Padding" Value="10,0"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Background" Value="#2B2D31"/>
-            <Setter Property="Foreground" Value="#F2F3F5"/>
-            <Setter Property="BorderBrush" Value="#41434A"/>
-            <Setter Property="CaretBrush" Value="White"/>
-            <Style.Triggers>
-                <Trigger Property="IsEnabled" Value="False">
-                    <Setter Property="Foreground" Value="#B5BAC1"/>
-                </Trigger>
-            </Style.Triggers>
-        </Style>
-    </Window.Resources>
+        Background="{DynamicResource WindowBackgroundBrush}"
+        Foreground="{DynamicResource PrimaryTextBrush}"
+        FontFamily="{StaticResource AppFontFamily}"
+        FontSize="{StaticResource BodyFontSize}">
 
     <Grid Margin="24">
         <Grid.RowDefinitions>
@@ -33,10 +18,13 @@
 
         <DockPanel Margin="0,0,0,20">
             <Button DockPanel.Dock="Right" Content="화면 맞춤" Width="100"
+                    Style="{StaticResource ActionButtonStyle}"
+                    Background="{DynamicResource NeutralButtonBrush}"
+                    Foreground="{DynamicResource PrimaryTextBrush}"
                     IsEnabled="{Binding CanFit}" Click="OnFitClick"/>
-            <TextBlock Text="HoloLink" FontSize="24" FontWeight="SemiBold"/>
+            <TextBlock Text="HoloLink" Style="{StaticResource HeadingTextStyle}"/>
             <TextBlock Text="{Binding StatusText}" Margin="16,0,0,0"
-                       VerticalAlignment="Center" Foreground="#B5BAC1"/>
+                       VerticalAlignment="Center" Style="{StaticResource SecondaryTextStyle}"/>
         </DockPanel>
 
         <Grid Grid.Row="1" Margin="0,0,0,20" IsEnabled="{Binding CanEditEndpoint}">
@@ -47,20 +35,20 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel>
-                <TextBlock Text="서버 IP" Foreground="#B5BAC1" Margin="0,0,0,6"/>
-                <TextBox AutomationProperties.Name="서버 IP"
+                <TextBlock Text="서버 IP" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,6"/>
+                <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="서버 IP"
                          Text="{Binding ServerAddress, UpdateSourceTrigger=PropertyChanged}"/>
             </StackPanel>
 
             <StackPanel Grid.Column="2">
-                <TextBlock Text="포트" Foreground="#B5BAC1" Margin="0,0,0,6"/>
-                <TextBox AutomationProperties.Name="포트"
+                <TextBlock Text="포트" Style="{StaticResource SecondaryTextStyle}" Margin="0,0,0,6"/>
+                <TextBox Style="{StaticResource SettingInputStyle}" AutomationProperties.Name="포트"
                          Text="{Binding Port, UpdateSourceTrigger=PropertyChanged}"/>
             </StackPanel>
         </Grid>
 
-        <Border x:Name="VideoContainer" Grid.Row="2" Background="#111214"
-                BorderBrush="#35373C" BorderThickness="1"/>
+        <Border x:Name="VideoContainer" Grid.Row="2" Background="{DynamicResource VideoBackgroundBrush}"
+                BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"/>
 
         <Grid Grid.Row="3" Margin="0,20,0,0">
             <Grid.ColumnDefinitions>
@@ -68,32 +56,13 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
 
-            <TextBlock Text="{Binding ErrorMessage}" Foreground="#FF8590" Margin="0,0,16,0"
+            <TextBlock Text="{Binding ErrorMessage}" Foreground="{DynamicResource ErrorBrush}" Margin="0,0,16,0"
                        VerticalAlignment="Center" TextWrapping="Wrap"/>
 
             <Button Grid.Column="1" Width="140" Height="40" IsDefault="True"
-                    Foreground="White" FontWeight="SemiBold" Cursor="Hand"
+                    Style="{StaticResource ActionButtonStyle}"
                     Content="{Binding ConnectionButtonText}"
-                    Command="{Binding ToggleConnectionCommand}">
-                <Button.Template>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Surface" CornerRadius="6" Background="#5865F2">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="#4752C4"/>
-                            </Trigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Surface" Property="Background" Value="#3C45A5"/>
-                            </Trigger>
-                            <Trigger Property="IsEnabled" Value="False">
-                                <Setter TargetName="Surface" Property="Opacity" Value="0.55"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Button.Template>
-            </Button>
+                    Command="{Binding ToggleConnectionCommand}"/>
         </Grid>
     </Grid>
 </Window>

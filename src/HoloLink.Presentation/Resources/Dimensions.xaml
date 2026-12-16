@@ -1,0 +1,20 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!-- 창과 열 크기는 DIP 기준이며 중앙 영상 열만 남은 공간을 사용한다. -->
+    <sys:Double x:Key="MainWindowMinWidth">1200</sys:Double>
+    <sys:Double x:Key="MainWindowMinHeight">800</sys:Double>
+    <sys:Double x:Key="TitleBarHeight">38</sys:Double>
+    <GridLength x:Key="NavigationWidth">202</GridLength>
+    <GridLength x:Key="SettingsPanelWidth">266</GridLength>
+    <GridLength x:Key="ColumnGap">20</GridLength>
+
+    <sys:Double x:Key="PrimaryButtonWidth">128</sys:Double>
+    <sys:Double x:Key="PrimaryButtonHeight">38</sys:Double>
+    <sys:Double x:Key="InputHeight">36</sys:Double>
+    <Thickness x:Key="InputPadding">10,0</Thickness>
+    <Thickness x:Key="SectionBottomMargin">0,0,0,16</Thickness>
+    <CornerRadius x:Key="ControlCornerRadius">7</CornerRadius>
+    <CornerRadius x:Key="CardCornerRadius">9</CornerRadius>
+</ResourceDictionary>

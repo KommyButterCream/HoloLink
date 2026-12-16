@@ -1,0 +1,24 @@
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F2F3F5"/>
+    <SolidColorBrush x:Key="ContentBackgroundBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="CardBackgroundBrush" Color="#E8E9EE"/>
+    <SolidColorBrush x:Key="CardBorderBrush" Color="#1620232B"/>
+    <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="InputBorderBrush" Color="#B5BAC5"/>
+    <SolidColorBrush x:Key="VideoBackgroundBrush" Color="#000000"/>
+    <SolidColorBrush x:Key="PrimaryTextBrush" Color="#27292E"/>
+    <SolidColorBrush x:Key="SecondaryTextBrush" Color="#626974"/>
+    <SolidColorBrush x:Key="DisabledTextBrush" Color="#737985"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#4B56C5"/>
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="#105865F2"/>
+    <SolidColorBrush x:Key="PrimaryButtonBrush" Color="#5865F2"/>
+    <SolidColorBrush x:Key="PrimaryButtonHoverBrush" Color="#4752C4"/>
+    <SolidColorBrush x:Key="PrimaryButtonPressedBrush" Color="#3C45A5"/>
+    <SolidColorBrush x:Key="PrimaryButtonTextBrush" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="NeutralButtonBrush" Color="#D9DBE2"/>
+    <SolidColorBrush x:Key="SuccessBrush" Color="#228467"/>
+    <SolidColorBrush x:Key="SuccessBackgroundBrush" Color="#E7F4EF"/>
+    <SolidColorBrush x:Key="ErrorBrush" Color="#A73E4B"/>
+</ResourceDictionary>
