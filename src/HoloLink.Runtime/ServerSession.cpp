@@ -4,9 +4,11 @@
 #include <dxgi.h>      // for IDXGIDevice, IDXGIAdapter, DXGI_ADAPTER_DESC
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
+#include <algorithm> // for std::min, std::max
+#include <chrono> // for std::chrono::steady_clock, std::chrono::milliseconds
 #include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <memory>  // for std::make_unique
-#include <mutex>   // for std::lock_guard, std::mutex
+#include <mutex>   // for std::lock_guard, std::mutex, std::unique_lock
 #include <new>     // for std::bad_alloc
 #include <span>    // for std::span, std::as_bytes
 #include <utility> // for std::move
@@ -162,7 +164,10 @@ namespace HoloLink
         m_firstFrame = true;
         m_fitPending.store(false);
 
-        m_controlWake.store(false);
+        {
+            std::lock_guard<std::mutex> lock(m_controlMutex);
+            m_controlWake = false;
+        }
         m_retryKeyFrame.store(false);
 
         m_run = std::move(run);
@@ -226,34 +231,92 @@ namespace HoloLink
     void ServerSession::NotifyControlThread() noexcept
     {
         // 대기 전에 발생한 요청도 유실되지 않도록 상태를 먼저 기록한다.
-        m_controlWake.store(true);
-
-        m_controlWake.notify_one();
+        {
+            std::lock_guard<std::mutex> lock(m_controlMutex);
+            m_controlWake = true;
+        }
+        m_controlChanged.notify_one();
     }
 
     void ServerSession::WaitForControlRequests(CaptureRun& run)
     {
-        // 새로운 스레드를 추가하지 않고 정지 및 IDR 요청을 처리한다.
+        // 서버의 제어 스레드가 캡처를 진행하는 동안 클라이언트의 요청과 제한 시간을 관리
+
+        using Clock = std::chrono::steady_clock;
+        
+        // 여러 IDR 요청을 모으기 위한 8ms 대기 시간
+        constexpr auto batchWindow = std::chrono::milliseconds(8);
+        // 새로운 IDR 요청 처리 간 최소 간격 100ms
+        constexpr auto minInterval = std::chrono::milliseconds(100);
+        // 예약된 IDR 제출 시각
+        auto submitAt = Clock::time_point::max();
+        // 다음 IDR 요청을 처리할 수 있는 가장 빠른 시각
+        auto nextAllowed = Clock::time_point::min();
+
         while (m_phase.load() == WorkerPhase::Capturing)
         {
-            m_controlWake.wait(false);
-            m_controlWake.store(false);
+            // 준비 시간 초과 클라이언트 연결 종료, 준비 중인 클라이언트 중 가장 가까운 제한 시각 반환
+            const auto readyBy = run.server.ExpireUnreadyClients();
+
+            // 클라이언트 준비 기한과 IDR 제출 시각 중 먼저 도달하는 시각을 선택한다.
+            const auto deadline = (std::min)(readyBy, submitAt);
+
+            {
+                std::unique_lock<std::mutex> lock(m_controlMutex);
+
+                if (deadline == Clock::time_point::max())
+                {
+                    // 예약된 작업이 없고 정상 스트리밍 상태인 경우 제어 스레드를 대기시킨다.
+                    m_controlChanged.wait(lock, [this] { return m_controlWake; });
+                }
+                else
+                {
+                    // 예약된 작업이 있는 경우 deadline 만큼 대기 후 처리 재시도
+                    m_controlChanged.wait_until(lock, deadline, [this] { return m_controlWake; });
+                }
+
+                m_controlWake = false;
+            }
 
             if (m_phase.load() != WorkerPhase::Capturing)
             {
+                // 대기 중 사용자가 중지 버튼을 누른 경우 IDR 처리 같은게 불필요하므로
+                // 대기를 종료하고 리소스를 정리하도록 한다.
                 break;
             }
 
-            // 일반 캡처 제출이 재시도를 해소했는지 잠금 안에서 확인한다.
-            std::lock_guard<std::mutex> lock(m_encodeSubmitMutex);
-            const bool requested = run.server.ConsumeKeyFrameRequest();
-            const bool retry = m_retryKeyFrame.exchange(false);
+            // 클라이언트로부터 IDR 요청이 들어 왔거나 아직 예약된 IDR 제출이 있는 경우
+            const auto now = Clock::now();
+            if (run.server.ConsumeKeyFrameRequest() && submitAt == Clock::time_point::max())
+            {
+                // 제출 시각 설정
+                // 이때, batchWindow(8ms) 시간 동안 IDR 요청을 모아서
+                // batchWindow 에 한번씩 IDR 을 생성하도록 한다.
+                // 매번 생성하면 IDR 프레임은 P 프레임보다 크기가 크므로 불필요한 부하가 발생될 수 있다.
+                submitAt = (std::max)(nextAllowed, now + batchWindow);
+            }
 
+            // IDR 제출 시각에 도달한 경우
+            const bool requested = now >= submitAt;
+            if (requested)
+            {
+                // 아래 두 값 다음 대기를 위해 초기화
+                submitAt = Clock::time_point::max();
+                nextAllowed = now + minInterval;
+            }
+
+            // 캡쳐 스레드와 제어 스레드의 SubmitEncodeFrame 접근 제어 뮤텍스
+            std::lock_guard<std::mutex> lock(m_encodeSubmitMutex);
+
+            const bool retry = m_retryKeyFrame.exchange(false);
             if (!requested && !retry)
             {
+                // IDR 제출 시각에 도달하지 못하고 이미 IDR 이 제출된 경우에는
+                // 조건을 다시 확인 하도록 한다.
                 continue;
             }
 
+            // IDR 요청 제출
             const HRESULT result = SubmitRequestedKeyFrame(run);
 
             if (FAILED(result))
@@ -308,6 +371,7 @@ namespace HoloLink
 
             run.server.SetClientCountChangedCallback([this]() noexcept
             {
+                NotifyControlThread();
                 SetEvent(m_changed);
             });
 

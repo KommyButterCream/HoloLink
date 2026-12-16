@@ -64,6 +64,12 @@ namespace HoloLink
         frame.isIdr = m_isIdr;
         frame.data = std::span{ m_buffer }.first(m_frameBytes);
 
+        // 최초 접속은 임의 순번부터 시작한다. 역순과 중복은 BeginFrame에서 거부한다.
+        // 중복되거나 순차적이지 않은 FrameID가 수신된 경우 플래그 활성화
+        frame.discontinuity = 
+            m_lastCompletedFrameId != Protocol::InvalidFrameId &&
+            m_frameId - m_lastCompletedFrameId != 1;
+
         m_lastCompletedFrameId = m_frameId;
 
         ResetPendingFrame();

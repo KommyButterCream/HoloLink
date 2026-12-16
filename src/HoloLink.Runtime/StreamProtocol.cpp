@@ -102,21 +102,21 @@ namespace HoloLink::Protocol
         return true;
     }
 
-    bool WriteStreamReady(std::span<std::byte> destination, std::uint64_t epoch) noexcept
+    bool WriteStreamEpoch(std::span<std::byte> destination, std::uint64_t epoch) noexcept
     {
-        // 디코더 준비를 완료한 스트림 세대를 기록한다.
-        return destination.size() == StreamReadyBytes && 
+        // 제어 패킷이 대상으로 하는 스트림 세대를 기록한다.
+        return destination.size() == StreamEpochBytes &&
             epoch != InvalidEpoch &&
             WriteUnsigned(destination, epoch) &&
             destination.empty();
     }
 
-    bool ReadStreamReady(std::span<const std::byte> source, std::uint64_t& epoch) noexcept
+    bool ReadStreamEpoch(std::span<const std::byte> source, std::uint64_t& epoch) noexcept
     {
         // 현재 스트림과의 일치 여부는 서버가 확인한다.
         std::uint64_t result = InvalidEpoch;
 
-        if (source.size() != StreamReadyBytes || 
+        if (source.size() != StreamEpochBytes ||
             !ReadUnsigned(source, result) ||
             result == InvalidEpoch ||
             !source.empty())

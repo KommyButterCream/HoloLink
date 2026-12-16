@@ -98,7 +98,7 @@ namespace HoloLink
             !callbacks.frame ||
             !callbacks.disconnected ||
             options.network.maxRecvPacketSize < Protocol::MaxWirePacketBytes ||
-            options.network.maxSendPacketSize < IOCPNetwork::PacketHeaderSize + Protocol::StreamReadyBytes)
+            options.network.maxSendPacketSize < IOCPNetwork::PacketHeaderSize + Protocol::StreamEpochBytes)
         {
             return { IOCPNetwork::StartError::InvalidOptions };
         }
@@ -148,9 +148,10 @@ namespace HoloLink
         return result;
     }
 
-    void StreamingClient::OnConnected(IOCPNetwork::ClientSession&)
+    void StreamingClient::OnConnected(IOCPNetwork::ClientSession& session)
     {
         // IOCP 핸드셰이크가 완료되면 서버의 스트림 정보를 기다린다.
+        m_connectionId = session.GetConnectionId();
         m_state = State::AwaitingInfo;
     }
 
@@ -202,32 +203,38 @@ namespace HoloLink
             return;
         }
 
-        m_state = State::AwaitingIdr;
+        m_state = State::Receiving;
 
-        if (!SendStreamReady(session, info.epoch))
+        if (!SendStreamControl(Protocol::StreamReadyId, info.epoch))
         {
             Disconnect(session, IOCPNetwork::DisconnectReason::TransportError);
         }
     }
 
-    bool StreamingClient::SendStreamReady(IOCPNetwork::ClientSession& session, std::uint64_t epoch)
+    bool StreamingClient::RequestKeyFrame(std::uint64_t epoch) noexcept
     {
-        // 현재 스트림의 수신 준비가 완료되었음을 서버에 알린다.
-        std::array<std::byte, Protocol::StreamReadyBytes> payload{};
+        // 수신 콜백이 없는 정지 화면에서도 제어 스레드가 직접 요청할 수 있다.
+        return SendStreamControl(Protocol::RequestKeyFrameId, epoch);
+    }
 
-        if (!Protocol::WriteStreamReady(payload, epoch))
+    bool StreamingClient::SendStreamControl(IOCPNetwork::PacketId id, std::uint64_t epoch) noexcept
+    {
+        // 현재 연결과 스트림 세대에만 유효한 제어 패킷을 보낸다.
+        std::array<std::byte, Protocol::StreamEpochBytes> payload{};
+
+        if (!Protocol::WriteStreamEpoch(payload, epoch))
         {
             return false;
         }
 
-        auto result = m_client.CreatePacket(Protocol::StreamReadyId, payload);
+        auto result = m_client.CreatePacket(id, payload);
 
         if (!result)
         {
             return false;
         }
 
-        return session.Send(std::move(result.packet)) == IOCPNetwork::SendResult::Queued;
+        return m_client.Send(m_connectionId, std::move(result.packet)) == IOCPNetwork::SendResult::Queued;
     }
 
     void StreamingClient::OnFrameChunk(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet)
@@ -240,7 +247,7 @@ namespace HoloLink
 
         Protocol::FrameChunkView chunk{};
 
-        if ((m_state != State::AwaitingIdr && m_state != State::Streaming) ||
+        if (m_state != State::Receiving ||
             !Protocol::ReadFrameChunk(packet.View().payload, chunk))
         {
             Disconnect(session, IOCPNetwork::DisconnectReason::ProtocolError);
@@ -256,7 +263,7 @@ namespace HoloLink
             return;
 
         case FrameAssemblyResult::Complete:
-            if (!ProcessFrame(frame))
+            if (!m_callbacks.frame(frame))
             {
                 Disconnect(session, IOCPNetwork::DisconnectReason::LocalRequest);
             }
@@ -268,22 +275,6 @@ namespace HoloLink
 
             return;
         }
-    }
-
-    bool StreamingClient::ProcessFrame(const Protocol::EncodedFrameView& frame)
-    {
-        // 최초 IDR 이전의 프레임은 디코딩에 필요한 참조 영상이 없어 건너뛴다.
-        if (m_state == State::AwaitingIdr)
-        {
-            if (!frame.isIdr)
-            {
-                return true;
-            }
-
-            m_state = State::Streaming;
-        }
-
-        return m_callbacks.frame(frame);
     }
 
     void StreamingClient::Disconnect(IOCPNetwork::ClientSession& session, IOCPNetwork::DisconnectReason reason)

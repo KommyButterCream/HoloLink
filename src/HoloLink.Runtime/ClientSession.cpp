@@ -2,9 +2,11 @@
 
 #include <d3d11_1.h> // for ID3D11Device1
 
+#include <algorithm> // for std::min
+#include <chrono> // for std::chrono::milliseconds, std::chrono::seconds
 #include <array>     // for std::array
-#include <mutex>     // for std::lock_guard, std::mutex
-#include <cstdint>   // for std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t
+#include <mutex>     // for std::lock_guard, std::mutex, std::unique_lock
+#include <cstdint>   // for std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <exception> // for std::terminate
 #include <new>       // for std::bad_alloc
 #include <thread>    // for std::jthread
@@ -14,6 +16,15 @@
 
 namespace HoloLink
 {
+    namespace
+    {
+        constexpr auto StreamInfoTimeout = std::chrono::seconds(5);
+        constexpr auto InitialIdrTimeout = std::chrono::seconds(5);
+        constexpr auto RecoveryTimeout = std::chrono::seconds(3);
+        constexpr auto RetryInterval = std::chrono::milliseconds(500);
+        constexpr std::uint32_t MaxRetries = 3;
+    }
+
     ClientSession::~ClientSession() noexcept
     {
         // 세션을 참조하는 모든 네트워크 콜백이 종료된 후 객체를 파괴한다.
@@ -355,6 +366,9 @@ namespace HoloLink
             return result;
         }
 
+        // 첫 스트림 정보가 오지 않는 연결도 무기한 유지하지 않는다.
+        m_idrWait = {};
+        m_idrWait.deadline = IdrWait::Clock::now() + StreamInfoTimeout;
         const auto started = run.client.Start(options, CreateCallbacks());
 
         return started ? S_OK : ToStartHResult(started);
@@ -386,18 +400,125 @@ namespace HoloLink
         return callbacks;
     }
 
+    bool ClientSession::PostControlRequest(ControlRequest request) noexcept
+    {
+        // 제어 스레드가 조건을 검사하고 잠들기 사이에 알림을 놓치지 않도록 한다.
+        {
+            std::lock_guard<std::mutex> lock(m_controlMutex);
+            auto idle = ControlRequest::Idle;
+            if (!m_control.compare_exchange_strong(idle, request))
+            {
+                return false;
+            }
+        }
+
+        m_controlChanged.notify_one();
+
+        return true;
+    }
+
+    void ClientSession::BeginIdrWait(std::uint64_t epoch, bool initial) noexcept
+    {
+        if (m_idrWait.epoch != Protocol::InvalidEpoch)
+        {
+            // 이미 IDR 대기 중인지 확인, 최초 대기 진입 시점 상태 유지
+            return;
+        }
+
+        // IDR 을 기다려야하는 스트림 Epoch 를 기록.
+        const auto now = IdrWait::Clock::now();
+        m_idrWait.epoch = epoch;
+        m_idrWait.deadline = now + (initial ? InitialIdrTimeout : RecoveryTimeout);
+        
+        // StreamReady 를 보내면 IDR 생성된 첫 프레임을 받으므로 추가 RetryInterval 만큼 기다린다.
+        // 만약 스트리밍 중 발생된 문제라면 QueueFull 이나 프레임 누락이므로
+        // 즉시 RequestKeyFrame 전송 필요하므로 now 로 설정한다.
+        m_idrWait.nextRequest = initial ? now + RetryInterval : now;
+        m_idrWait.remaining = initial ? MaxRetries : MaxRetries + 1;
+
+        // 제어스레드에 상태 변경을 알려 RequestKeyFrame 을 호출하도록 한다.
+        m_controlChanged.notify_one();
+    }
+
     void ClientSession::WaitForControlRequests(ConnectionRun& run) noexcept
     {
-        // 최초 등록과 세대 변경만 제어 스레드에서 처리한다.
-        while (IsReceiving())
+        // 평소에는 무기한 대기하고 최초 수신과 복구 중에만 기한을 사용한다.
+        using Clock = IdrWait::Clock;
+        for (;;)
         {
-            m_control.wait(ControlRequest::Idle);
+            std::unique_lock<std::mutex> lock(m_controlMutex);
 
-            if (m_control.load() != ControlRequest::RegisterPool || !IsReceiving())
+            if (!IsReceiving())
             {
                 break;
             }
 
+            if (m_control.load() == ControlRequest::Idle)
+            {
+                const auto now = Clock::now();
+                if (now >= m_idrWait.deadline)
+                {
+                    // IDR 복구 제한 시간을 넘기는 경우 연결 종료
+                    // 스트리밍 정상 상태에서는 deadline 이 max 값으로 설정되어
+                    // 있으므로 이곳을 타지 않는다.
+                    lock.unlock();
+                    RequestStop(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+                    break;
+                }
+
+                if (now >= m_idrWait.nextRequest)
+                {
+                    // BeginIdrWait 에서 설정한 요청 시각에 도달한 경우
+                    // IDR 프레임 요청 패킷을 서버로 보낸다.
+                    const auto epoch = m_idrWait.epoch;
+
+                    --m_idrWait.remaining;
+
+                    // 다음 요청 시각 업데이트 및 요청 횟수 감소
+                    // Retry 회수가 바닥나면 max 로 설정하여 이 조건문을 못타도록 한다.
+                    // 즉, Retry 회수 + 시간 이내에는 반복하여 IDR 을 요청한다.
+                    m_idrWait.nextRequest = m_idrWait.remaining == 0
+                        ? Clock::time_point::max()
+                        : now + RetryInterval;
+
+                    lock.unlock();
+                    if (IsReceiving() && !run.client.RequestKeyFrame(epoch))
+                    {
+                        RequestStop(HRESULT_FROM_WIN32(ERROR_CONNECTION_ABORTED));
+                    }
+
+                    continue;
+                }
+
+                // 제어 스레드가 다음에 언제 깨어나야 하는지 시각 결정.
+                // deadline — 복구 실패를 판단할 시각
+                // nextRequest — 다음 IDR 요청을 보낼 시각
+                const auto wakeAt = (std::min)(m_idrWait.deadline, m_idrWait.nextRequest);
+                if (wakeAt == Clock::time_point::max())
+                {
+                    // 정상 스트리밍 상태에서는 두 값 모두 max 이므로
+                    // 이 조건문을 만족하여 제어 스레드가 대기하도록 한다.
+                    m_controlChanged.wait(lock);
+                }
+                else
+                {
+                    // IDR 요청이나 제한 시간이 설정된 경우에는
+                    // wakeAt 만큼 대기 후 스레드가 깨어나도록 한다.
+                    m_controlChanged.wait_until(lock, wakeAt);
+                }
+
+                continue;
+            }
+
+            if (m_control.load() != ControlRequest::RegisterPool)
+            {
+                // IDR 처리 관련은 여기서 빠져나가도록 한다.
+                break;
+            }
+
+            // 여기서부터는 RegisterPool 요청이 들어왔을 때를 처리한다.
+            // 디코더 콜백은 등록 결과가 나올 때까지 공유 핸들을 유지한다.
+            lock.unlock();
             HRESULT result = E_FAIL;
 
             try
@@ -457,15 +578,11 @@ namespace HoloLink
                 if (FAILED(result))
                 {
                     HRESULT expected = S_OK;
-                m_connectionResult.compare_exchange_strong(expected, result);
+                    m_connectionResult.compare_exchange_strong(expected, result);
                 }
 
                 // 등록 중에는 제어 스레드만 요청을 완료할 수 있다. 핸들을 빌려준 콜백을 먼저 깨우지 않는다.
-                auto idle = ControlRequest::Idle;
-                if (m_control.compare_exchange_strong(idle, ControlRequest::Stop))
-                {
-                    m_control.notify_all();
-                }
+                static_cast<void>(PostControlRequest(ControlRequest::Stop));
 
                 SetEvent(m_changed);
 
@@ -599,6 +716,9 @@ namespace HoloLink
             return false;
         }
 
+        std::lock_guard<std::mutex> lock(m_controlMutex);
+        BeginIdrWait(info.epoch, true);
+
         return true;
     }
 
@@ -617,25 +737,79 @@ namespace HoloLink
             return false;
         }
 
-        // 최초 IDR 필터는 StreamingClient가 담당한다. 출력 대기 중에도 후속 P 프레임이 필요하다.
-        NvDecPacket packet{};
+        std::unique_lock<std::mutex> lock(m_controlMutex);
 
+        // 누락 직후 프레임 자체가 IDR이면 별도 요청 없이 그 자리에서 재동기화한다.
+        if (!frame.isIdr)
+        {
+            if (frame.discontinuity)
+            {
+                // IDR 프레임도 아닌데 프레임ID 순서가 연속적이지 않은 경우
+                // IDR 을 새롭게 요청한다.
+                BeginIdrWait(frame.epoch, false);
+            }
+
+            if (m_idrWait.epoch != Protocol::InvalidEpoch)
+            {
+                // IDR 설정이 완료되면 epoch 가 InvalidEpoch 가 아니므로
+                // 이 조건을 빠져나가 다음 IDR 프레임 수신을 대기하도록 한다.
+                return true;
+            }
+        }
+
+        NvDecPacket packet{};
         packet.data = reinterpret_cast<const std::uint8_t*>(frame.data.data());
         packet.size = frame.data.size();
         packet.timestamp = frame.frameId;
 
-        if (!m_decoder.EnqueuePacket(packet))
+        const auto result = m_decoder.TryEnqueuePacket(packet);
+        if (result == NvDecEnqueueResult::Success)
         {
-            const HRESULT result = m_decoder.IsFaulted()
-                ? ToDecoderHResult(m_decoder.GetLastErrorInfo())
-                : HRESULT_FROM_WIN32(ERROR_BUSY);
+            if (frame.isIdr && m_idrWait.epoch != Protocol::InvalidEpoch)
+            {
+                // IDR 대기 상태 해제, 초기화
+                m_idrWait = {};
+                m_controlChanged.notify_one();
+            }
 
-            RequestStop(result);
-
-            return false;
+            return true;
         }
 
-        return true;
+        if (result == NvDecEnqueueResult::QueueFull)
+        {
+            // Decoder Pool 이 꽉 찬 경우에는 IDR 을 요청한다.
+            BeginIdrWait(frame.epoch, false);
+
+            return true;
+        }
+
+        lock.unlock();
+
+        HRESULT error = E_UNEXPECTED;
+        switch (result)
+        {
+        case NvDecEnqueueResult::InvalidPacket:
+            error = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+            break;
+        case NvDecEnqueueResult::PacketTooLarge:
+            error = HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
+            break;
+        case NvDecEnqueueResult::OutOfMemory:
+            error = E_OUTOFMEMORY;
+            break;
+        case NvDecEnqueueResult::DecoderFaulted:
+            error = ToDecoderHResult(m_decoder.GetLastErrorInfo());
+            break;
+        case NvDecEnqueueResult::NotRunning:
+            error = HRESULT_FROM_WIN32(ERROR_INVALID_STATE);
+            break;
+        default:
+            break;
+        }
+
+        RequestStop(error);
+
+        return false;
     }
 
     void ClientSession::OnDisconnected(IOCPNetwork::DisconnectInfo info) noexcept
@@ -756,23 +930,15 @@ namespace HoloLink
         }
 
         // 이 콜백이 반환되기 전까지 디코더가 원본 프레임과 Legacy 핸들을 유지한다.
-        auto expected = ControlRequest::Idle;
-
-        // ControlRequest::RegisterPool 로 상태를 변경하고 제어 스레드를 깨워
-        // 디코더 스레드가 가진 OuputPool 을 ImageView 에 등록하도록 한다.
-        
-        if (!m_control.compare_exchange_strong(expected, ControlRequest::RegisterPool))
+        if (!PostControlRequest(ControlRequest::RegisterPool))
         {
-            if (expected != ControlRequest::Stop)
+            if (m_control.load() != ControlRequest::Stop)
             {
                 RequestStop(E_UNEXPECTED);
             }
 
             return false;
         }
-
-        // 제어 스레드를 깨워 등록을 진행 후 아래 wait 에서 대기
-        m_control.notify_all();
 
         // 제어 스레드에서 등록을 마무리한 후 Idle 상태로 변경하는 것을 대기한다.
         m_control.wait(ControlRequest::RegisterPool);

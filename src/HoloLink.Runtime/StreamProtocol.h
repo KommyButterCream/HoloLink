@@ -12,10 +12,12 @@ namespace HoloLink::Protocol
     // 프로토콜 버전 / 패킷 식별자
     // =====================================================================
 
-    inline constexpr std::uint16_t Version = 2;
+    // v3부터 수신 중에도 RequestKeyFrame으로 IDR을 다시 요청할 수 있다.
+    inline constexpr std::uint16_t Version = 3;
     inline constexpr IOCPNetwork::PacketId StreamInfoId = 1000;
     inline constexpr IOCPNetwork::PacketId StreamReadyId = 1001;
     inline constexpr IOCPNetwork::PacketId FrameChunkId = 1002;
+    inline constexpr IOCPNetwork::PacketId RequestKeyFrameId = 1003;
 
     enum class VideoCodec : std::uint16_t
     {
@@ -38,7 +40,7 @@ namespace HoloLink::Protocol
 
     // 본문 크기에는 IOCPNetwork의 공통 헤더를 포함하지 않는다.
     inline constexpr std::size_t StreamInfoBytes = 24;
-    inline constexpr std::size_t StreamReadyBytes = 8;
+    inline constexpr std::size_t StreamEpochBytes = 8; // 준비 완료와 IDR 재요청은 동일한 세대 번호를 전송한다.
     inline constexpr std::size_t FrameChunkHeaderBytes = 32;
     inline constexpr std::size_t MaxWirePacketBytes = 32 * 1024;
     inline constexpr std::size_t MaxPayloadBytes = MaxWirePacketBytes - IOCPNetwork::PacketHeaderSize;
@@ -46,12 +48,13 @@ namespace HoloLink::Protocol
 
     static_assert(IOCPNetwork::IsServicePacketId(StreamInfoId));
     static_assert(IOCPNetwork::IsServicePacketId(StreamReadyId));
+    static_assert(IOCPNetwork::IsServicePacketId(RequestKeyFrameId));
     static_assert(IOCPNetwork::IsServicePacketId(FrameChunkId));
     static_assert(MaxWirePacketBytes <= IOCPNetwork::MaxPacketSize);
     static_assert(MaxWirePacketBytes > IOCPNetwork::PacketHeaderSize);
     static_assert(MaxPayloadBytes > FrameChunkHeaderBytes);
     static_assert(StreamInfoBytes <= MaxPayloadBytes);
-    static_assert(StreamReadyBytes <= MaxPayloadBytes);
+    static_assert(StreamEpochBytes <= MaxPayloadBytes);
 
     // =====================================================================
     // 스트림 정보 / 송신 프레임
@@ -74,6 +77,9 @@ namespace HoloLink::Protocol
 
         // 인코더 출력 콜백이 끝나기 전에 송신 패킷에 복사한다.
         std::span<const std::byte> data;
+
+        // 수신 측에서만 계산한다. 송신 헤더에 포함하지 않는다.
+        bool discontinuity = false;
     };
 
     // =====================================================================
@@ -111,9 +117,9 @@ namespace HoloLink::Protocol
 
     [[nodiscard]] bool ReadStreamInfo(std::span<const std::byte> source, StreamInfo& info) noexcept;
 
-    [[nodiscard]] bool WriteStreamReady(std::span<std::byte> destination, std::uint64_t epoch) noexcept;
+    [[nodiscard]] bool WriteStreamEpoch(std::span<std::byte> destination, std::uint64_t epoch) noexcept;
 
-    [[nodiscard]] bool ReadStreamReady(std::span<const std::byte> source, std::uint64_t& epoch) noexcept;
+    [[nodiscard]] bool ReadStreamEpoch(std::span<const std::byte> source, std::uint64_t& epoch) noexcept;
 
     // =====================================================================
     // 영상 프레임 분할 및 직렬화

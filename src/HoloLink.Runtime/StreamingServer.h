@@ -8,6 +8,7 @@
 #include "IOCPNetwork/IOCPNetwork/NetworkTypes.h"
 #include "IOCPNetwork/IOCPNetwork/Packet.h"
 
+#include <chrono>  // for std::chrono::steady_clock, std::chrono::seconds
 #include <atomic>  // for std::atomic
 #include <cstddef> // for std::size_t
 #include <cstdint> // for std::uint8_t
@@ -51,6 +52,8 @@ namespace HoloLink
 
         // 인코더 완료 스레드에서 순차 호출하며 압축 데이터는 호출 동안만 참조한다.
         [[nodiscard]] bool BroadcastFrame(const Protocol::EncodedFrameView& frame) noexcept;
+        // 준비 기한이 지난 연결을 정리하고 다음 점검 시각을 반환한다.
+        [[nodiscard]] std::chrono::steady_clock::time_point ExpireUnreadyClients();
         [[nodiscard]] bool ConsumeKeyFrameRequest() noexcept;
         void SetKeyFrameRequestCallback(std::function<void()> callback);
         void SetClientCountChangedCallback(std::function<void()> callback);
@@ -73,6 +76,8 @@ namespace HoloLink
         {
             IOCPNetwork::ConnectionId id{};
             ClientState state = ClientState::AwaitingReady;
+            std::chrono::steady_clock::time_point readyBy =
+                std::chrono::steady_clock::now() + std::chrono::seconds(5);
         };
 
         // =====================================================================
@@ -81,7 +86,7 @@ namespace HoloLink
 
         void OnConnected(IOCPNetwork::ClientSession& session);
         void OnDisconnected(IOCPNetwork::ClientSession& session, IOCPNetwork::DisconnectInfo info);
-        void OnStreamReady(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet);
+        void OnStreamControl(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet, bool ready);
 
         // =====================================================================
         // 스트림 정보 및 영상 프레임 송신

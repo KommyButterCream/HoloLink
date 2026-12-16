@@ -4,9 +4,11 @@
 #include "IOCPNetwork/IOCPNetwork/PacketResult.h"
 #include "IOCPNetwork/IOCPNetwork/ServiceCallbacks.h"
 
-#include <algorithm> // for std::ranges::find
+#include <algorithm> // for std::min, std::ranges::find
+#include <chrono>    // for std::chrono::steady_clock
 #include <cstddef>   // for std::size_t
 #include <cstdint>   // for std::uint32_t, std::uint64_t
+#include <initializer_list> // for std::initializer_list
 #include <exception> // for std::terminate
 #include <mutex>     // for std::lock_guard, std::mutex
 #include <new>       // for std::bad_alloc
@@ -39,21 +41,25 @@ namespace HoloLink
             throw std::runtime_error("Failed to register streaming server connection events.");
         }
 
-        const auto result = m_server.RegisterPacketHandler(
-            Protocol::StreamReadyId,
-            [this](IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet)
+        // StreamReadyId, RequestKeyFrameId 는 동일한 epoch value 를 송수신하므로
+        // 동일한 패킷 핸드러를 사용, 등록한다.
+        for (const auto id : { Protocol::StreamReadyId, Protocol::RequestKeyFrameId })
+        {
+            const auto result = m_server.RegisterPacketHandler(id,
+                [this, id](IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet)
+                {
+                    OnStreamControl(session, std::move(packet), id == Protocol::StreamReadyId);
+                });
+
+            if (result == IOCPNetwork::HandlerRegistrationResult::NoMemory)
             {
-                OnStreamReady(session, std::move(packet));
-            });
+                throw std::bad_alloc{};
+            }
 
-        if (result == IOCPNetwork::HandlerRegistrationResult::NoMemory)
-        {
-            throw std::bad_alloc{};
-        }
-
-        if (result != IOCPNetwork::HandlerRegistrationResult::Registered)
-        {
-            throw std::runtime_error("Failed to register StreamReady packet handler.");
+            if (result != IOCPNetwork::HandlerRegistrationResult::Registered)
+            {
+                throw std::runtime_error("Failed to register stream control packet handler.");
+            }
         }
     }
 
@@ -77,7 +83,7 @@ namespace HoloLink
         if (!Protocol::IsValidStreamInfo(streamInfo) ||
             options.maxConnections == 0 ||
             options.network.maxSendPacketSize < Protocol::MaxWirePacketBytes ||
-            options.network.maxRecvPacketSize < IOCPNetwork::PacketHeaderSize + Protocol::StreamReadyBytes)
+            options.network.maxRecvPacketSize < IOCPNetwork::PacketHeaderSize + Protocol::StreamEpochBytes)
         {
             return { IOCPNetwork::StartError::InvalidOptions };
         }
@@ -200,6 +206,52 @@ namespace HoloLink
         }
     }
 
+    std::chrono::steady_clock::time_point StreamingServer::ExpireUnreadyClients()
+    {
+        // 서버에 접속했지만 정해진 시간 내에 StreamReady를 보내지 않은 클라이언트를 찾아 연결을 종료
+        using Clock = std::chrono::steady_clock;
+
+        for (;;)
+        {
+            IOCPNetwork::ConnectionId expired{};
+            {
+                std::lock_guard<std::mutex> lock(m_clientsMutex);
+
+                const auto now = Clock::now();
+                auto next = (Clock::time_point::max)();
+
+                for (auto& client : m_clients)
+                {
+                    // AwaitingReady 상태인 클라이언트만 찾는다.
+                    if (client.state != ClientState::AwaitingReady)
+                    {
+                        continue;
+                    }
+
+                    // 다음 대기, 클라이언트에게 허락된 StreamReady 수신 Deadline 중 최소 시각
+                    next = (std::min)(next, client.readyBy);
+                    if (client.readyBy <= now)
+                    {
+                        // StreamReady 수신 Deadline 을 넘겨서 준비 시간이 만료된 경우
+                        // Closing 상태로 변경 후 expired 에 저장하고 Disconnect 한다.
+                        client.state = ClientState::Closing;
+                        expired = client.id;
+                        break;
+                    }
+                }
+
+                if (next > now)
+                {
+                    // 만료된 클라이언트가 없는 경우
+                    // 다음 검사 시각을 반환
+                    return next;
+                }
+            }
+
+            static_cast<void>(m_server.Disconnect(expired));
+        }
+    }
+
     bool StreamingServer::ConsumeKeyFrameRequest() noexcept
     {
         // 동시에 들어온 여러 요청을 한 번의 IDR 요청으로 합친다.
@@ -274,14 +326,17 @@ namespace HoloLink
         }
     }
 
-    void StreamingServer::OnStreamReady(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet)
+    void StreamingServer::OnStreamControl(
+        IOCPNetwork::ClientSession& session,
+        IOCPNetwork::Packet packet,
+        bool ready)
     {
-        // 현재 스트림의 준비 완료 응답을 확인하고 IDR 송신을 요청한다.
+        // 최초 준비 응답은 한 번만 받고 이후에는 같은 세대의 복구 요청만 허용한다.
         const auto id = session.GetConnectionId();
 
         std::uint64_t epoch = Protocol::InvalidEpoch;
 
-        if (!Protocol::ReadStreamReady(
+        if (!Protocol::ReadStreamEpoch(
             packet.View().payload,
             epoch) ||
             epoch != m_streamInfo.epoch)
@@ -298,24 +353,37 @@ namespace HoloLink
 
             const auto found = std::ranges::find(m_clients, id, &Client::id);
 
-            if (found != m_clients.end() && found->state == ClientState::AwaitingReady)
+            if (found != m_clients.end() && found->state != ClientState::Closing)
             {
-                found->state = ClientState::AwaitingIdr;
-
-                accepted = true;
+                if (ready && found->state == ClientState::AwaitingReady &&
+                    std::chrono::steady_clock::now() < found->readyBy)
+                {
+                    // StreamReady 패킷에 대한 처리
+                    // 클라이언트가 처음 패킷을 받는 상황에서는 AwaitingReady 이므로
+                    // Ready 상태가 확인되면 IDR 대기 상태로 변경해준다.
+                    found->state = ClientState::AwaitingIdr;
+                    accepted = true;
+                }
+                else if (!ready && found->state != ClientState::AwaitingReady)
+                {
+                    // StreamKeyframe 패킷에 대한 처리
+                    accepted = true;
+                }
             }
         }
 
         if (!accepted)
         {
+            // 최초 접속된 클라이언트도 아니고 Request IDR 도 아니면
+            // 잘못 보낸 패킷이므로 연결을 해제한다.
             DisconnectClient(id);
 
             return;
         }
 
-        m_keyFrameRequested.store(true);
-
-        if (m_keyFrameRequestCallback)
+        // 키프레임 요청 플래그 활성화
+        // ServerSession 제어 스레드에서 인코더 쪽에 키프레임을 요청한다.
+        if (!m_keyFrameRequested.exchange(true) && m_keyFrameRequestCallback)
         {
             m_keyFrameRequestCallback();
         }

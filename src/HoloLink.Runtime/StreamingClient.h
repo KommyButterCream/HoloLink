@@ -3,6 +3,7 @@
 #include "FrameAssembler.h"
 #include "StreamProtocol.h"
 
+#include "IOCPNetwork/IOCPNetwork/ConnectionId.h"
 #include "IOCPNetwork/IOCPNetwork/IOCPClient.h"
 #include "IOCPNetwork/IOCPNetwork/NetworkOptions.h"
 #include "IOCPNetwork/IOCPNetwork/NetworkTypes.h"
@@ -55,6 +56,9 @@ namespace HoloLink
 
         [[nodiscard]] IOCPNetwork::StopResult Stop() noexcept;
 
+        // 스트림 정보를 승인한 후 Stop 전까지 제어 스레드에서 호출한다.
+        [[nodiscard]] bool RequestKeyFrame(std::uint64_t epoch) noexcept;
+
     private:
         // =====================================================================
         // 스트리밍 상태
@@ -64,8 +68,7 @@ namespace HoloLink
         {
             Connecting,
             AwaitingInfo,
-            AwaitingIdr,
-            Streaming,
+            Receiving,
             Closing
         };
 
@@ -85,15 +88,13 @@ namespace HoloLink
 
         void OnStreamInfo(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet);
 
-        [[nodiscard]] bool SendStreamReady(IOCPNetwork::ClientSession& session, std::uint64_t epoch);
+        [[nodiscard]] bool SendStreamControl(IOCPNetwork::PacketId id, std::uint64_t epoch) noexcept;
 
         // =====================================================================
         // 영상 프레임 수신
         // =====================================================================
 
         void OnFrameChunk(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet);
-
-        [[nodiscard]] bool ProcessFrame(const Protocol::EncodedFrameView& frame);
 
         // =====================================================================
         // 연결 정리
@@ -110,6 +111,8 @@ namespace HoloLink
 
         IOCPNetwork::IOCPClient m_client;
 
+        // 콜백이 빌려 준 세션 포인터 대신 연결 세대가 포함된 ID만 보관한다.
+        IOCPNetwork::ConnectionId m_connectionId{};
         FrameAssembler m_assembler;
 
         Callbacks m_callbacks;

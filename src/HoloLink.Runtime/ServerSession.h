@@ -9,6 +9,7 @@
 #include "NVCodec/NvEncode/D3D11NvEncoder.h"
 
 #include <dxgi.h>   // for DXGI_ADAPTER_DESC
+#include <condition_variable> // for std::condition_variable
 #include <atomic>   // for std::atomic
 #include <cstdint>  // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <memory>   // for std::unique_ptr
@@ -212,7 +213,9 @@ namespace HoloLink
         const HANDLE m_changed;
         std::atomic<WorkerPhase> m_phase = WorkerPhase::Finished;
         // 정지 및 IDR 요청이 발생하면 대기 중인 제어 스레드를 깨운다.
-        std::atomic<bool> m_controlWake = false;
+        std::mutex m_controlMutex;
+        std::condition_variable m_controlChanged;
+        bool m_controlWake = false;
 
         // 최신 프레임 사용권을 즉시 확보하지 못한 경우 반납 시 재시도한다.
         std::atomic<bool> m_retryKeyFrame = false;

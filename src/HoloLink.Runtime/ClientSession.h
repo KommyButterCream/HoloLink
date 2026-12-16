@@ -8,6 +8,8 @@
 #include "D3D11ImageView/D3D11ImageView/ImageView.h"
 #include "NVCodec/NvDecode/D3D11NvDecoder.h"
 
+#include <chrono> // for std::chrono::steady_clock
+#include <condition_variable> // for std::condition_variable
 #include <array>    // for std::array
 #include <mutex>    // for std::mutex
 #include <atomic>   // for std::atomic
@@ -80,6 +82,15 @@ namespace HoloLink
             Stop
         };
 
+        struct IdrWait
+        {
+            using Clock = std::chrono::steady_clock;
+            std::uint64_t epoch = Protocol::InvalidEpoch;
+            Clock::time_point deadline = Clock::time_point::max();
+            Clock::time_point nextRequest = Clock::time_point::max();
+            std::uint32_t remaining = 0;
+        };
+
         struct PendingFrame
         {
             const D3D11NvDecoder::Frame* frame = nullptr;
@@ -124,6 +135,8 @@ namespace HoloLink
         [[nodiscard]] StreamingClient::Callbacks CreateCallbacks();
 
         void WaitForControlRequests(ConnectionRun& run) noexcept;
+        void BeginIdrWait(std::uint64_t epoch, bool initial) noexcept;
+        [[nodiscard]] bool PostControlRequest(ControlRequest request) noexcept;
 
         [[nodiscard]] bool IsReceiving() const noexcept;
 
@@ -218,10 +231,17 @@ namespace HoloLink
         std::atomic<HRESULT> m_renderResult = S_OK;
 
         // =====================================================================
-        // 영상 출력
+        // 제어 요청 / IDR 복구
         // =====================================================================
 
+        std::mutex m_controlMutex;
+        std::condition_variable m_controlChanged;
+        IdrWait m_idrWait;
         std::atomic<ControlRequest> m_control = ControlRequest::Stop;
+
+        // =====================================================================
+        // 영상 출력
+        // =====================================================================
         std::atomic<bool> m_fitPending = false;
 
         D3D11ImageView::ImageView m_viewer;
