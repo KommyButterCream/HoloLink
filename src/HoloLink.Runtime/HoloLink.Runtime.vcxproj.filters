@@ -44,6 +44,9 @@
     <ClCompile Include="ServerSession.cpp">
       <Filter>Server</Filter>
     </ClCompile>
+    <ClCompile Include="ServerDisplays.cpp">
+      <Filter>Server</Filter>
+    </ClCompile>
     <ClCompile Include="StreamingServer.cpp">
       <Filter>Server</Filter>
     </ClCompile>

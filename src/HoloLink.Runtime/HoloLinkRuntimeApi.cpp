@@ -8,6 +8,10 @@
 
 namespace
 {
+	// x64 P/Invoke 구조체의 필드 크기와 정렬이 달라지면 Managed 선언도 함께 변경한다.
+	static_assert(sizeof(HoloLinkDisplayInfo) == 112);
+	static_assert(sizeof(HoloLinkServerConfig) == 136);
+
 	template <typename Action>
 	HRESULT InvokeApi(Action&& action) noexcept
 	{
@@ -53,7 +57,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 7U;
+	return 8U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -184,6 +188,30 @@ HoloLink_ServerGetRenderResult(HoloLinkServerHandle server, HRESULT* result) noe
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ServerGetDisplays(
+	HoloLinkServerHandle server,
+	HoloLinkDisplayInfo* displays,
+	std::uint32_t capacity,
+	std::uint32_t* count) noexcept
+{
+	if (!count)
+	{
+		return E_POINTER;
+	}
+
+	*count = 0;
+	if (!displays && capacity != 0)
+	{
+		return E_INVALIDARG;
+	}
+
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
+		{
+			return session.GetDisplays(displays, capacity, *count);
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
 HoloLink_ServerStartCapture(
 	HoloLinkServerHandle server,
 	std::uint32_t outputIndex,
@@ -197,28 +225,16 @@ HoloLink_ServerStartCapture(
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_ServerStartSharing(
-	HoloLinkServerHandle server,
-	std::uint32_t outputIndex,
-	std::uint32_t targetFps,
-	const char* bindAddress,
-	std::uint16_t port) noexcept
+HoloLink_ServerStartSharing(HoloLinkServerHandle server, const HoloLinkServerConfig* config) noexcept
 {
-	// 화면 공유 요청에는 유효한 주소와 포트가 필요하다.
-	if (bindAddress == nullptr ||
-		*bindAddress == '\0' ||
-		port == 0)
+	if (!config)
 	{
-		return E_INVALIDARG;
+		return E_POINTER;
 	}
 
 	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
 		{
-			return session.StartCapture(
-				outputIndex,
-				targetFps,
-				bindAddress,
-				port);
+			return session.StartSharing(*config);
 		});
 }
 

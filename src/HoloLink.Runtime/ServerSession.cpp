@@ -1,12 +1,14 @@
 #include "ServerSession.h"
 
+#include <winsock2.h> // for IN_ADDR, AF_INET
+#include <ws2tcpip.h> // for InetPtonA
 #include <d3d11_1.h>   // for ID3D11Device1
 #include <dxgi.h>      // for IDXGIDevice, IDXGIAdapter, DXGI_ADAPTER_DESC
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include <algorithm> // for std::min, std::max
 #include <chrono> // for std::chrono::steady_clock, std::chrono::milliseconds
-#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::int32_t, std::uint32_t, std::uint64_t
 #include <memory>  // for std::make_unique
 #include <mutex>   // for std::lock_guard, std::mutex, std::unique_lock
 #include <new>     // for std::bad_alloc
@@ -15,6 +17,7 @@
 #include <vector>  // for std::vector
 
 #pragma comment(lib, "User32.lib")
+#pragma comment(lib, "Ws2_32.lib")
 
 // 캡처와 인코더가 동일한 Keyed Mutex 키를 사용해야 한다.
 static_assert(FRAME_POOL_MUTEX_KEY == NVENC_SHARED_INPUT_MUTEX_KEY);
@@ -93,12 +96,55 @@ namespace HoloLink
         return static_cast<std::uint32_t>(m_run->server.GetClientCount());
     }
 
-    HRESULT ServerSession::StartCapture(
-        std::uint32_t outputIndex,
-        std::uint32_t targetFps,
-        const char* bindAddress,
-        std::uint16_t port)
+    HRESULT ServerSession::StartCapture(std::uint32_t outputIndex, std::uint32_t targetFps)
     {
+        // 미리보기는 네트워크를 열지 않는다.
+        auto run = std::make_unique<CaptureRun>();
+        run->captureConfig.outputIndex = outputIndex;
+        run->captureConfig.targetFps = targetFps;
+
+        return StartRun(std::move(run));
+    }
+
+    HRESULT ServerSession::StartSharing(const HoloLinkServerConfig& config)
+    {
+        // UI를 거치지 않는 호출도 동일한 송출 범위와 IPv4 형식을 지켜야 한다.
+        IN_ADDR address{};
+        if (!config.bindAddress || InetPtonA(AF_INET, config.bindAddress, &address) != 1 ||
+            config.port == 0 || config.bitrateBps < 4'000'000 || config.bitrateBps > 100'000'000 ||
+            !config.display.monitor || !config.display.deviceName[0] ||
+            !Protocol::IsValidFrameSize(config.display.width, config.display.height))
+        {
+            return E_INVALIDARG;
+        }
+
+        if (config.display.rotationDegrees != 0)
+        {
+            return DXGI_ERROR_UNSUPPORTED;
+        }
+
+        auto run = std::make_unique<CaptureRun>();
+        run->display = config.display;
+        run->captureConfig.outputIndex = config.display.outputIndex;
+        run->captureConfig.targetFps = config.targetFps;
+        run->bitrateBps = config.bitrateBps;
+
+        // ServerOptions의 std::string으로 복사한 뒤에만 비동기 실행을 시작한다.
+        auto& options = run->serverOptions;
+        options.bindAddress = config.bindAddress;
+        options.port = config.port;
+        options.maxConnections = 8;
+        options.network.maxPacketPoolBytes = 128 * 1024 * 1024;
+        options.network.maxSendPacketSize = Protocol::MaxWirePacketBytes;
+        options.network.maxPendingSendPackets = 1024;
+        options.network.maxPendingSendBytes = 32 * 1024 * 1024;
+
+        return StartRun(std::move(run));
+    }
+
+    HRESULT ServerSession::StartRun(std::unique_ptr<CaptureRun> run)
+    {
+        // 미리보기와 송출은 같은 수명 관리 경로에서 실행한다.
         if (m_run)
         {
             return HRESULT_FROM_WIN32(ERROR_BUSY);
@@ -109,18 +155,7 @@ namespace HoloLink
             return E_UNEXPECTED;
         }
 
-        if (targetFps == 0 || targetFps > Protocol::MaxFps)
-        {
-            return E_INVALIDARG;
-        }
-
-        // 주소와 포트가 모두 생략된 경우에만 미리보기 전용 실행을 허용한다.
-        if ((bindAddress == nullptr) != (port == 0))
-        {
-            return E_INVALIDARG;
-        }
-
-        if (bindAddress != nullptr && *bindAddress == '\0')
+        if (run->captureConfig.targetFps == 0 || run->captureConfig.targetFps > Protocol::MaxFps)
         {
             return E_INVALIDARG;
         }
@@ -136,27 +171,6 @@ namespace HoloLink
         if (FAILED(viewerResult))
         {
             return viewerResult;
-        }
-
-        CaptureConfig config{};
-        config.outputIndex = outputIndex;
-        config.targetFps = targetFps;
-
-        auto run = std::make_unique<CaptureRun>();
-
-        if (bindAddress != nullptr)
-        {
-            auto& options = run->serverOptions;
-
-            options.bindAddress = bindAddress;
-            options.port = port;
-            options.maxConnections = 8;
-
-            options.network.maxPacketPoolBytes = 128 * 1024 * 1024;
-            options.network.maxSendPacketSize = Protocol::MaxWirePacketBytes;
-
-            options.network.maxPendingSendPackets = 1024;
-            options.network.maxPendingSendBytes = 32 * 1024 * 1024;
         }
 
         m_captureResult.store(S_OK);
@@ -189,9 +203,9 @@ namespace HoloLink
         {
             // 무거운 초기화 작업은 별도의 제어 스레드에서 수행하도록 한다.
             // UI 스레드가 멈춰 딜레이가 발생되는 것을 예방한다.
-            m_run->worker = std::jthread([this, config]()
+            m_run->worker = std::jthread([this]()
             {
-                RunCapture(*m_run, config);
+                RunCapture(*m_run);
             });
         }
         catch (...)
@@ -366,7 +380,7 @@ namespace HoloLink
         return result;
     }
 
-    void ServerSession::RunCapture(CaptureRun& run, CaptureConfig config)
+    void ServerSession::RunCapture(CaptureRun& run)
     {
         // 시작 실패와 정상 정지 모두 같은 순서로 자원을 정리한다.
         try
@@ -382,11 +396,11 @@ namespace HoloLink
                 SetEvent(m_changed);
             });
 
-            HRESULT result = InitializeCapture(run, config);
+            HRESULT result = InitializeCapture(run);
 
             if (SUCCEEDED(result) && m_phase.load() == WorkerPhase::Initializing)
             {
-                result = InitializeEncoder(run, config);
+                result = InitializeEncoder(run);
             }
 
             if (SUCCEEDED(result) && m_phase.load() == WorkerPhase::Initializing)
@@ -396,7 +410,7 @@ namespace HoloLink
 
             if (SUCCEEDED(result) && m_phase.load() == WorkerPhase::Initializing)
             {
-                result = StartCaptureThreads(run, config);
+                result = StartCaptureThreads(run);
             }
 
             if (FAILED(result))
@@ -482,7 +496,7 @@ namespace HoloLink
         return S_OK;
     }
 
-    HRESULT ServerSession::InitializeCapture(CaptureRun& run, const CaptureConfig& config)
+    HRESULT ServerSession::InitializeCapture(CaptureRun& run)
     {
         // 캡처 장치와 공유 텍스처를 먼저 준비한다.
         const HRESULT result = InitializeRenderEngine(run.captureEngine);
@@ -492,7 +506,7 @@ namespace HoloLink
             return result;
         }
 
-        if (!run.capture.Initialize(run.captureEngine, config))
+        if (!run.capture.Initialize(run.captureEngine, run.captureConfig))
         {
             const HRESULT captureResult = run.capture.GetLastCaptureError();
 
@@ -505,13 +519,22 @@ namespace HoloLink
             return WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
         }
 
+        if (run.serverOptions.port != 0)
+        {
+            const HRESULT displayResult = CheckSelectedDisplay(run);
+            if (FAILED(displayResult))
+            {
+                return displayResult;
+            }
+        }
+
         run.capture.SetFrameCaptureCallback(&ServerSession::OnFrameCaptured, this);
         run.capture.SetCaptureEventCallback(&ServerSession::OnCaptureError, this);
 
         return S_OK;
     }
 
-    HRESULT ServerSession::InitializeEncoder(CaptureRun& run, const CaptureConfig& config)
+    HRESULT ServerSession::InitializeEncoder(CaptureRun& run)
     {
         // 인코딩 전용 장치의 호환성을 확인하고 캡처 출력에 맞춰 NVENC를 초기화한다.
         constexpr UINT NvidiaVendorId = 0x10DE;
@@ -560,10 +583,10 @@ namespace HoloLink
         encoderConfig.width = run.capture.GetOutputWidth();
         encoderConfig.height = run.capture.GetOutputHeight();
 
-        encoderConfig.frameRateNumerator = static_cast<std::uint32_t>(config.targetFps);
+        encoderConfig.frameRateNumerator = static_cast<std::uint32_t>(run.captureConfig.targetFps);
         encoderConfig.frameRateDenominator = 1;
 
-        encoderConfig.averageBitrateBps = 40'000'000;
+        encoderConfig.averageBitrateBps = run.bitrateBps;
         encoderConfig.gopLengthFrames = NvEncConfig::InfiniteGop;
         encoderConfig.vbvBufferFrames = 8;
         encoderConfig.encodeSlotCount = 4;
@@ -641,7 +664,7 @@ namespace HoloLink
             m_viewerPoolGeneration);
     }
 
-    HRESULT ServerSession::StartStreamingServer(CaptureRun& run, const CaptureConfig& config)
+    HRESULT ServerSession::StartStreamingServer(CaptureRun& run)
     {
         // 포트가 지정되지 않은 실행은 기존 미리보기 기능만 사용한다.
         if (run.serverOptions.port == 0)
@@ -660,7 +683,7 @@ namespace HoloLink
         info.codec = Protocol::VideoCodec::H264;
         info.width = run.capture.GetOutputWidth();
         info.height = run.capture.GetOutputHeight();
-        info.fps = static_cast<std::uint32_t>(config.targetFps);
+        info.fps = static_cast<std::uint32_t>(run.captureConfig.targetFps);
 
         const auto result = run.server.Start(run.serverOptions, info);
 
@@ -694,7 +717,7 @@ namespace HoloLink
         return S_OK;
     }
 
-    HRESULT ServerSession::StartCaptureThreads(CaptureRun& run, const CaptureConfig& config)
+    HRESULT ServerSession::StartCaptureThreads(CaptureRun& run)
     {
         // 첫 프레임 콜백 전에 인코더가 입력을 받을 수 있도록 준비한다.
         if (!run.encoder.StartEncodeThread())
@@ -709,7 +732,7 @@ namespace HoloLink
             return S_FALSE;
         }
 
-        const HRESULT serverResult = StartStreamingServer(run, config);
+        const HRESULT serverResult = StartStreamingServer(run);
 
         if (FAILED(serverResult))
         {

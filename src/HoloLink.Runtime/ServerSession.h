@@ -11,7 +11,7 @@
 #include <dxgi.h>   // for DXGI_ADAPTER_DESC
 #include <condition_variable> // for std::condition_variable
 #include <atomic>   // for std::atomic
-#include <cstdint>  // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint>  // for std::int32_t, std::uint32_t, std::uint64_t
 #include <memory>   // for std::unique_ptr
 #include <mutex>    // for std::mutex
 #include <thread>   // for std::jthread
@@ -57,11 +57,13 @@ namespace HoloLink
         // 캡처 제어
         // =====================================================================
 
-        [[nodiscard]] HRESULT StartCapture(
-            std::uint32_t outputIndex,
-            std::uint32_t targetFps,
-            const char* bindAddress = nullptr,
-            std::uint16_t port = 0);
+        [[nodiscard]] HRESULT GetDisplays(
+            HoloLinkDisplayInfo* displays,
+            std::uint32_t capacity,
+            std::uint32_t& count) const;
+
+        [[nodiscard]] HRESULT StartCapture(std::uint32_t outputIndex, std::uint32_t targetFps);
+        [[nodiscard]] HRESULT StartSharing(const HoloLinkServerConfig& config);
 
         void StopCapture();
 
@@ -87,7 +89,10 @@ namespace HoloLink
             D3D11RenderEngine captureEngine;
             D3D11DuplicateEngine capture;
 
-            // 서버 설정은 제어 스레드 시작 전에 확정한다.
+            // 호출자 메모리를 참조하지 않도록 제어 스레드 시작 전에 실행별 설정을 소유한다.
+            CaptureConfig captureConfig{};
+            HoloLinkDisplayInfo display{};
+            std::uint32_t bitrateBps = 40'000'000;
             IOCPNetwork::ServerOptions serverOptions{};
 
             // 인코더의 마지막 출력 콜백까지 서버와 스트림 정보를 유지한다.
@@ -120,7 +125,8 @@ namespace HoloLink
         // 제어 스레드
         // =====================================================================
 
-        void RunCapture(CaptureRun& run, CaptureConfig config);
+        [[nodiscard]] HRESULT StartRun(std::unique_ptr<CaptureRun> run);
+        void RunCapture(CaptureRun& run);
         void RequestStop() noexcept;
         void NotifyControlThread() noexcept;
 
@@ -140,11 +146,13 @@ namespace HoloLink
         // 캡처 및 인코더 초기화
         // =====================================================================
 
-        [[nodiscard]] HRESULT InitializeCapture(CaptureRun& run, const CaptureConfig& config);
-        [[nodiscard]] HRESULT InitializeEncoder(CaptureRun& run, const CaptureConfig& config);
+        [[nodiscard]] HRESULT InitializeCapture(CaptureRun& run);
+        [[nodiscard]] static HRESULT CheckSelectedDisplay(const CaptureRun& run);
+        [[nodiscard]] HRESULT InitializeEncoder(CaptureRun& run);
         [[nodiscard]] HRESULT RegisterCapturePool(CaptureRun& run);
-        [[nodiscard]] HRESULT StartStreamingServer(CaptureRun& run, const CaptureConfig& config);
-        [[nodiscard]] HRESULT StartCaptureThreads(CaptureRun& run, const CaptureConfig& config);
+        [[nodiscard]] HRESULT StartStreamingServer(CaptureRun& run);
+        [[nodiscard]] HRESULT StartCaptureThreads(CaptureRun& run);
+
         // =====================================================================
         // 캡처 및 인코더 종료
         // =====================================================================

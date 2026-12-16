@@ -10,7 +10,7 @@
 
 #include <Windows.h>
 
-#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t
+#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
 
 #ifdef HOLOLINK_RUNTIME_EXPORTS
 #define HOLOLINK_RUNTIME_API __declspec(dllexport)
@@ -28,7 +28,33 @@ namespace HoloLink
 using HoloLinkServerHandle = HoloLink::ServerSession*;
 using HoloLinkClientHandle = HoloLink::ClientSession*;
 
-// UI 가 표시할 캡쳐 작업의 진행 상태
+// 현재 데스크톱 구성에서만 유효한 출력 정보다. 배열 순번과 outputIndex는 다를 수 있다.
+// monitor는 비교용으로 빌린 핸들이며 영구 저장하거나 해제하지 않는다.
+struct HoloLinkDisplayInfo
+{
+	std::uint64_t adapterLuid = 0;
+	HMONITOR monitor = nullptr;
+	std::uint32_t outputIndex = 0;
+	std::int32_t left = 0;
+	std::int32_t top = 0;
+	std::uint32_t width = 0;
+	std::uint32_t height = 0;
+	std::uint32_t rotationDegrees = 0;
+	std::uint32_t isPrimary = 0;
+	wchar_t deviceName[CCHDEVICENAME]{};
+};
+
+// display에는 목록에서 선택한 항목을 그대로 전달한다. bindAddress는 호출 중에만 빌린다.
+struct HoloLinkServerConfig
+{
+	HoloLinkDisplayInfo display{};
+	std::uint32_t targetFps = 60;
+	std::uint32_t bitrateBps = 40'000'000;
+	const char* bindAddress = nullptr;
+	std::uint16_t port = 0;
+};
+
+// UI가 표시할 캡처 작업의 진행 상태
 enum class HoloLinkCaptureState : std::uint32_t
 {
 	Idle,
@@ -104,21 +130,29 @@ extern "C"
 	// 서버 화면 캡처 및 공유 제어
 	// =====================================================================
 
-	// 초기화 요청을 접수한다. 완료 상태는 상태 변경 이벤트로 확인한다.
+	// displays=nullptr, capacity=0으로 개수를 조회한다. capacity는 바이트가 아닌 항목 수다.
+	// 버퍼가 작으면 필요한 count와 HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER)를 반환한다.
+	// 화면 구성이 변경되면 목록을 다시 조회한다. 회전된 출력은 현재 공유할 수 없다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ServerGetDisplays(
+			HoloLinkServerHandle server,
+			HoloLinkDisplayInfo* displays,
+			std::uint32_t capacity,
+			std::uint32_t* count) noexcept;
+
+	// 미리보기 전용 초기화 요청을 접수한다. 완료 상태는 상태 변경 이벤트로 확인한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ServerStartCapture(
 			HoloLinkServerHandle server,
 			std::uint32_t outputIndex,
 			std::uint32_t targetFps) noexcept;
 
-	// 주소는 UTF-8 형식의 IPv4 문자열이며 호출 중 Runtime이 복사한다.
+	// 주소는 UTF-8 IPv4 문자열이며 호출 중 복사한다. 비트레이트는 4~100 Mbps 범위의 bps 값이다.
+	// 선택한 출력이 바뀌면 시작을 중단한다. 초기화 결과는 상태 변경 이벤트에서 확인한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ServerStartSharing(
 			HoloLinkServerHandle server,
-			std::uint32_t outputIndex,
-			std::uint32_t targetFps,
-			const char* bindAddress,
-			std::uint16_t port) noexcept;
+			const HoloLinkServerConfig* config) noexcept;
 
 	// 접속 준비 중인 연결을 포함한 현재 클라이언트 수를 조회한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
