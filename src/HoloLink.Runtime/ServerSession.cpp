@@ -252,21 +252,28 @@ namespace HoloLink
         auto submitAt = Clock::time_point::max();
         // 다음 IDR 요청을 처리할 수 있는 가장 빠른 시각
         auto nextAllowed = Clock::time_point::min();
+        auto checkAt = Clock::time_point::min();
 
         while (m_phase.load() == WorkerPhase::Capturing)
         {
             // 준비 시간 초과 클라이언트 연결 종료, 준비 중인 클라이언트 중 가장 가까운 제한 시각 반환
             const auto readyBy = run.server.ExpireUnreadyClients();
 
-            // 클라이언트 준비 기한과 IDR 제출 시각 중 먼저 도달하는 시각을 선택한다.
-            const auto deadline = (std::min)(readyBy, submitAt);
+            // 클라이언트들의 대기 송신량을 조회하여 느린 클라이언트인 경우 연결 해제
+            if (checkAt == Clock::time_point::max() || Clock::now() >= checkAt)
+            {
+                checkAt = run.server.CheckSendBacklog();
+            }
+
+            // 준비 기한, IDR 제출, 적체 점검 중 가장 이른 시각까지 대기한다.
+            const auto deadline = (std::min)((std::min)(readyBy, submitAt), checkAt);
 
             {
                 std::unique_lock<std::mutex> lock(m_controlMutex);
 
                 if (deadline == Clock::time_point::max())
                 {
-                    // 예약된 작업이 없고 정상 스트리밍 상태인 경우 제어 스레드를 대기시킨다.
+                    // 준비 기한, 송신 점검, IDR 예약이 모두 없으면 알림만 기다린다.
                     m_controlChanged.wait(lock, [this] { return m_controlWake; });
                 }
                 else

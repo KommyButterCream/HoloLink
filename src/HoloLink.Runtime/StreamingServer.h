@@ -54,6 +54,8 @@ namespace HoloLink
         [[nodiscard]] bool BroadcastFrame(const Protocol::EncodedFrameView& frame) noexcept;
         // 준비 기한이 지난 연결을 정리하고 다음 점검 시각을 반환한다.
         [[nodiscard]] std::chrono::steady_clock::time_point ExpireUnreadyClients();
+        // 제어 스레드에서만 호출한다. 점검할 연결이 없으면 무기한 대기를 허용한다.
+        [[nodiscard]] std::chrono::steady_clock::time_point CheckSendBacklog();
         [[nodiscard]] bool ConsumeKeyFrameRequest() noexcept;
         void SetKeyFrameRequestCallback(std::function<void()> callback);
         void SetClientCountChangedCallback(std::function<void()> callback);
@@ -78,6 +80,8 @@ namespace HoloLink
             ClientState state = ClientState::AwaitingReady;
             std::chrono::steady_clock::time_point readyBy =
                 std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            std::chrono::steady_clock::time_point backlogSince{};
+            std::size_t backlogBytes = 0;
         };
 
         // =====================================================================
@@ -95,7 +99,7 @@ namespace HoloLink
         [[nodiscard]] bool SendStreamInfo(IOCPNetwork::ConnectionId id);
         void SelectFrameTargets(bool isIdr);
         [[nodiscard]] bool BuildFramePackets(const Protocol::EncodedFrameView& frame);
-        [[nodiscard]] bool SendFrame(IOCPNetwork::ConnectionId id, std::span<const IOCPNetwork::Packet> packets);
+        [[nodiscard]] IOCPNetwork::SendResult SendFrame(IOCPNetwork::ConnectionId id, std::span<const IOCPNetwork::Packet> packets);
 
         void MarkClientStreaming(IOCPNetwork::ConnectionId id);
         void DisconnectClient(IOCPNetwork::ConnectionId id);
@@ -110,6 +114,9 @@ namespace HoloLink
         // IOCP 연결 콜백과 인코더 완료 스레드가 공유한다.
         mutable std::mutex m_clientsMutex;
         std::vector<Client> m_clients;
+
+        // 제어 스레드 전용 스냅샷. 송신 대상 배열과 별도로 사용한다.
+        std::vector<IOCPNetwork::ConnectionId> m_checkTargets;
 
         // 여러 클라이언트의 IDR 요청을 하나로 합친다.
         std::atomic<bool> m_keyFrameRequested = false;

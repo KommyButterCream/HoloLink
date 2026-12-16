@@ -4,8 +4,8 @@
 #include "IOCPNetwork/IOCPNetwork/PacketResult.h"
 #include "IOCPNetwork/IOCPNetwork/ServiceCallbacks.h"
 
-#include <algorithm> // for std::min, std::ranges::find
-#include <chrono>    // for std::chrono::steady_clock
+#include <algorithm> // for std::min, std::ranges::find, std::ranges::count_if
+#include <chrono>    // for std::chrono::steady_clock, std::chrono::milliseconds
 #include <cstddef>   // for std::size_t
 #include <cstdint>   // for std::uint32_t, std::uint64_t
 #include <initializer_list> // for std::initializer_list
@@ -14,7 +14,6 @@
 #include <new>       // for std::bad_alloc
 #include <stdexcept> // for std::runtime_error, std::length_error
 #include <utility>   // for std::move
-#include <vector>    // for std::erase_if
 #include <functional> // for std::function
 
 namespace HoloLink
@@ -98,6 +97,7 @@ namespace HoloLink
             }
 
             m_targets.reserve(options.maxConnections);
+            m_checkTargets.reserve(options.maxConnections);
             m_packets.reserve(maxChunkCount);
         }
         catch (const std::bad_alloc&)
@@ -179,7 +179,16 @@ namespace HoloLink
             // 한 연결의 송신 실패가 다른 연결을 중단시키지 않도록 한다.
             for (const auto id : m_targets)
             {
-                if (!SendFrame(id, m_packets))
+                const auto result = SendFrame(id, m_packets);
+                if (result == IOCPNetwork::SendResult::InvalidPacket ||
+                    result == IOCPNetwork::SendResult::NoMemory)
+                {
+                    // 공통 패킷 또는 메모리 오류는 세션 제어부로 전달한다.
+                    m_packets.clear();
+                    return false;
+                }
+
+                if (result != IOCPNetwork::SendResult::Queued)
                 {
                     DisconnectClient(id);
 
@@ -232,9 +241,7 @@ namespace HoloLink
                     next = (std::min)(next, client.readyBy);
                     if (client.readyBy <= now)
                     {
-                        // StreamReady 수신 Deadline 을 넘겨서 준비 시간이 만료된 경우
-                        // Closing 상태로 변경 후 expired 에 저장하고 Disconnect 한다.
-                        client.state = ClientState::Closing;
+                        // 기한 이후의 Ready는 수신 경로에서도 거부한다.
                         expired = client.id;
                         break;
                     }
@@ -248,8 +255,100 @@ namespace HoloLink
                 }
             }
 
-            static_cast<void>(m_server.Disconnect(expired));
+            DisconnectClient(expired);
         }
+    }
+
+    std::chrono::steady_clock::time_point StreamingServer::CheckSendBacklog()
+    {
+        // 세션 조회 중에는 클라이언트 목록 잠금을 보유하지 않는다.
+        using Clock = std::chrono::steady_clock;
+        constexpr auto interval = std::chrono::milliseconds(100);
+
+        // 2초 수신 정지 후에도 다음 점검에서 회복할 기회를 준다.
+        constexpr auto grace = std::chrono::milliseconds(2100);
+        constexpr std::size_t high = 1024 * 1024; // 1MiB
+        constexpr std::size_t low = high / 2; // 512KiB
+
+        // 검사할 클라이언트 ID 목록 구성
+        m_checkTargets.clear();
+        {
+            std::lock_guard<std::mutex> lock(m_clientsMutex);
+
+            for (const auto& client : m_clients)
+            {
+                if (client.state == ClientState::Streaming || client.state == ClientState::AwaitingIdr)
+                {
+                    // IDR 대기 상태거나 스트리밍 상태인 클라이언트가 검수 타겟이다.
+                    m_checkTargets.push_back(client.id);
+                }
+            }
+        }
+
+        const auto now = Clock::now();
+        for (const auto id : m_checkTargets)
+        {
+            // 송신 대기량 조회
+            std::size_t bytes = 0;
+            if (!m_server.TryGetPendingSendBytes(id, bytes))
+            {
+                continue;
+            }
+
+            {
+                std::lock_guard<std::mutex> lock(m_clientsMutex);
+                const auto client = std::ranges::find(m_clients, id, &Client::id);
+                if (client == m_clients.end() || client->state == ClientState::Closing)
+                {
+                    // 연결 상태 재확인
+                    continue;
+                }
+
+                if (bytes <= low)
+                {
+                    // 512kiB 이하라면 감시 해제
+                    client->backlogBytes = 0;
+
+                    continue;
+                }
+
+                if (client->backlogBytes == 0)
+                {
+                    // 1MiB 이상이면 감시 시작
+                    if (bytes >= high)
+                    {
+                        client->backlogBytes = bytes;
+                        client->backlogSince = now;
+                    }
+
+                    continue;
+                }
+
+                if (now - client->backlogSince < grace)
+                {
+                    // 2.1s 동안의 유예 기간 이내면 대기
+                    continue;
+                }
+
+                // 큰 IDR을 전송하는 동안 대기량이 줄고 있으면 한 구간 더 기다린다.
+                if (bytes < client->backlogBytes)
+                {
+                    // 대기량이 감소했다면 추가 유예 시간 설정
+                    client->backlogBytes = bytes;
+                    client->backlogSince = now;
+
+                    continue;
+                }
+            }
+
+            // 여기까지 도달했다는 것은 적체 감시가 시작되고
+            // 송신 대기량이 512KiB 초과, 2.1s 유예 시간 초과된 경우이므로
+            // 연결 종료
+            DisconnectClient(id);
+        }
+
+        // 다음 타이밍에 검사할 대상이 있다면 다음 검사 시각 반환
+        return m_checkTargets.empty() ? (Clock::time_point::max)() : now + interval;
     }
 
     bool StreamingServer::ConsumeKeyFrameRequest() noexcept
@@ -274,7 +373,11 @@ namespace HoloLink
     {
         // 영상 수신 준비 중인 연결도 포함한다.
         std::lock_guard<std::mutex> lock(m_clientsMutex);
-        return m_clients.size();
+
+        return static_cast<std::size_t>(std::ranges::count_if(m_clients, [](const Client& client)
+        {
+            return client.state != ClientState::Closing;
+        }));
     }
 
     void StreamingServer::OnConnected(IOCPNetwork::ClientSession& session)
@@ -309,18 +412,22 @@ namespace HoloLink
         // 연결 슬롯이 재사용되어도 종료된 세대의 항목만 제거한다.
         const auto id = session.GetConnectionId();
 
-        std::size_t removed = 0;
-
+        bool countChanged = false;
         {
             std::lock_guard<std::mutex> lock(m_clientsMutex);
 
-            removed = std::erase_if(m_clients, [id](const Client& client)
-                {
-                    return client.id == id;
-                });
+            const auto found = std::ranges::find(m_clients, id, &Client::id);
+            if (found == m_clients.end())
+            {
+                return;
+            }
+
+            countChanged = found->state != ClientState::Closing;
+
+            m_clients.erase(found);
         }
 
-        if (removed != 0 && m_clientCountChangedCallback)
+        if (countChanged && m_clientCountChangedCallback)
         {
             m_clientCountChangedCallback();
         }
@@ -485,7 +592,7 @@ namespace HoloLink
         return true;
     }
 
-    bool StreamingServer::SendFrame(IOCPNetwork::ConnectionId id, std::span<const IOCPNetwork::Packet> packets)
+    IOCPNetwork::SendResult StreamingServer::SendFrame(IOCPNetwork::ConnectionId id, std::span<const IOCPNetwork::Packet> packets)
     {
         // 완성된 패킷 저장소를 공유하여 한 클라이언트에 순서대로 송신한다.
         for (const auto& packet : packets)
@@ -497,11 +604,11 @@ namespace HoloLink
 
             if (result != IOCPNetwork::SendResult::Queued)
             {
-                return false;
+                return result;
             }
         }
 
-        return true;
+        return IOCPNetwork::SendResult::Queued;
     }
 
     void StreamingServer::MarkClientStreaming(IOCPNetwork::ConnectionId id)
@@ -533,6 +640,12 @@ namespace HoloLink
             found->state = ClientState::Closing;
         }
 
-        static_cast<void>(m_server.Disconnect(id));
+        // 강제 종료 수행
+        static_cast<void>(m_server.Abort(id));
+
+        if (m_clientCountChangedCallback)
+        {
+            m_clientCountChangedCallback();
+        }
     }
 }
