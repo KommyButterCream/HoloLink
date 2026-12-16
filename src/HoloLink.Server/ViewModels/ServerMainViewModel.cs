@@ -84,7 +84,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     public string TargetFpsText => IsCapturing ? _applied.TargetFps.ToString(CultureInfo.InvariantCulture) : "—";
 
     // Runtime의 고정 설정이며 실제 송신량 측정값이 아니다.
-    public int TargetBitrateMbps => 20;
+    public int TargetBitrateMbps => 40;
     public string TargetBitrateText => IsCapturing ? TargetBitrateMbps.ToString(CultureInfo.InvariantCulture) : "—";
 
     public string SettingsFeedback

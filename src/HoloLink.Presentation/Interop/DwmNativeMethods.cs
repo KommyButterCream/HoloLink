@@ -37,7 +37,7 @@ internal static class DwmNativeMethods
     [DllImport("user32.dll")]
     internal static extern nint MonitorFromWindow(nint hwnd, uint flags);
 
-    [DllImport("user32.dll", ExactSpelling = true)]
+    [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
     internal static extern bool GetMonitorInfoW(nint monitor, ref MonitorInfo info);
 
     [DllImport("user32.dll")]

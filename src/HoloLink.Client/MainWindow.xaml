@@ -2,13 +2,14 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:HoloLink.Presentation.Controls;assembly=HoloLink.Presentation"
+        xmlns:interop="clr-namespace:HoloLink.Presentation.Interop;assembly=HoloLink.Presentation"
         Title="HoloLink Client" WindowStartupLocation="CenterScreen"
         Style="{StaticResource MainWindowStyle}">
 
     <controls:Workspace Role="Client" VideoTitle="{Binding VideoTitle}">
         <controls:Workspace.PrimaryAction>
-            <!-- 전체화면 전환은 8-H에서 연결한다. -->
-            <Button Style="{StaticResource PrimaryButtonStyle}" IsEnabled="False" AutomationProperties.Name="전체화면">
+            <Button Style="{StaticResource PrimaryButtonStyle}" IsEnabled="{Binding CanViewVideo}"
+                    Click="OnFullScreenClick" ToolTip="전체화면 (F11)" AutomationProperties.Name="전체화면">
                 <StackPanel Orientation="Horizontal">
                     <Path Style="{StaticResource IconStyle}" Data="{StaticResource FullScreenIcon}" Width="14" Height="14"/>
                     <TextBlock Margin="8,0,0,0" Text="전체화면"/>
@@ -139,12 +140,37 @@
                     </StackPanel>
                 </Border>
                 <Button Margin="0,18,0,0" Style="{StaticResource SecondaryButtonStyle}"
-                        Content="화면 맞춤" IsEnabled="{Binding CanFit}" Click="OnFitClick"/>
+                        Content="화면 맞춤" IsEnabled="{Binding CanViewVideo}" Click="OnFitClick"/>
                 <TextBlock Text="{Binding CopyFeedback}" TextWrapping="Wrap" Margin="0,8,0,0"
                            Style="{StaticResource CaptionTextStyle}" AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
         </controls:Workspace.SettingsPanel>
 
-        <Border x:Name="VideoContainer" Style="{StaticResource VideoContainerStyle}"/>
+        <Grid>
+            <Border x:Name="VideoContainer">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource VideoContainerStyle}">
+                        <Style.Triggers>
+                            <Trigger Property="interop:FullScreenWindow.IsFullScreen" Value="True">
+                                <Setter Property="BorderThickness" Value="0"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
+            </Border>
+            <!-- Popup은 별도 HWND라서 네이티브 영상 위에도 표시된다. -->
+            <Popup x:Name="ExitPopup" PlacementTarget="{Binding ElementName=VideoContainer}"
+                   Placement="Relative" HorizontalOffset="12" VerticalOffset="12"
+                   AllowsTransparency="True" StaysOpen="True">
+                <Button Style="{StaticResource SecondaryButtonStyle}" Click="OnFullScreenClick"
+                        ToolTip="전체화면 종료 (Esc)" AutomationProperties.Name="전체화면 종료">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Style="{StaticResource IconStyle}" Data="{StaticResource ExitFullScreenIcon}"
+                              Width="14" Height="14"/>
+                        <TextBlock Text="전체화면 종료" Margin="8,0,0,0"/>
+                    </StackPanel>
+                </Button>
+            </Popup>
+        </Grid>
     </controls:Workspace>
 </Window>

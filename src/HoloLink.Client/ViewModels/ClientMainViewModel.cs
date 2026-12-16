@@ -89,7 +89,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         _ => "연결"
     };
 
-    public bool CanFit =>
+    public bool CanViewVideo =>
         _isReady && !_isClosing && ConnectionState == ClientConnectionState.Connected;
 
     public bool CanEditEndpoint =>
@@ -246,7 +246,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
 
     private void NotifyAvailabilityChanged()
     {
-        OnPropertyChanged(nameof(CanFit));
+        OnPropertyChanged(nameof(CanViewVideo));
         OnPropertyChanged(nameof(CanEditEndpoint));
         CopyAddressCommand.NotifyCanExecuteChanged();
         ToggleConnectionCommand.NotifyCanExecuteChanged();

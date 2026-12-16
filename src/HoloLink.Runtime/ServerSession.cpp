@@ -563,8 +563,9 @@ namespace HoloLink
         encoderConfig.frameRateNumerator = static_cast<std::uint32_t>(config.targetFps);
         encoderConfig.frameRateDenominator = 1;
 
-        encoderConfig.averageBitrateBps = 20'000'000;
-        encoderConfig.gopLengthFrames = encoderConfig.frameRateNumerator;
+        encoderConfig.averageBitrateBps = 40'000'000;
+        encoderConfig.gopLengthFrames = NvEncConfig::InfiniteGop;
+        encoderConfig.vbvBufferFrames = 8;
         encoderConfig.encodeSlotCount = 4;
 
         // 인코딩 전용 장치와 해당 장치의 Immediate Context 접근 제어기를 전달한다.

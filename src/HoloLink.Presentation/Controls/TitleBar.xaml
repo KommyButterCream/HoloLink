@@ -46,7 +46,8 @@
                       Stroke="{DynamicResource PrimaryButtonTextBrush}"
                       Data="M2,2.5 H14 Q15,2.5 15,3.5 V11 Q15,12 14,12 H2 Q1,12 1,11 V3.5 Q1,2.5 2,2.5 Z M8,12 V14.5 M5,14.5 H11"/>
             </Border>
-            <TextBlock Text="HoloLink" Margin="9,0,0,0" VerticalAlignment="Center"
+            <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
+                       Margin="9,0,0,0" VerticalAlignment="Center"
                        Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
         </StackPanel>
 

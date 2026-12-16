@@ -156,11 +156,11 @@
                                    Text="{Binding TargetBitrateMbps, StringFormat={}{0} Mbps}"/>
                         <TextBlock Text="목표 비트레이트" Style="{StaticResource FieldLabelStyle}"/>
                     </DockPanel>
-                    <Slider Style="{StaticResource SettingSliderStyle}" Minimum="4" Maximum="30"
+                    <Slider Style="{StaticResource SettingSliderStyle}" Minimum="4" Maximum="40"
                             IsEnabled="False" Value="{Binding TargetBitrateMbps, Mode=OneWay}"
                             AutomationProperties.Name="목표 비트레이트"/>
                     <DockPanel Margin="{StaticResource SectionBottomMargin}">
-                        <TextBlock DockPanel.Dock="Right" Text="30 Mbps" Style="{StaticResource CaptionTextStyle}"/>
+                        <TextBlock DockPanel.Dock="Right" Text="40 Mbps" Style="{StaticResource CaptionTextStyle}"/>
                         <TextBlock Text="4 Mbps" Style="{StaticResource CaptionTextStyle}"/>
                     </DockPanel>
                     <Button Content="설정 적용" Style="{StaticResource SecondaryButtonStyle}"

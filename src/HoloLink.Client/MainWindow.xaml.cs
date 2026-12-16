@@ -1,15 +1,19 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using HoloLink.Client.ViewModels;
 using HoloLink.Managed;
 using HoloLink.Presentation;
+using HoloLink.Presentation.Interop;
 
 namespace HoloLink.Client;
 
 public partial class MainWindow : Window
 {
     private readonly ClientMainViewModel _viewModel;
+    private readonly FullScreenWindow _fullScreen;
     private NativeVideoHost? _videoHost;
     private TaskCompletionSource? _disconnectCompletion;
     private bool _isClosing;
@@ -18,10 +22,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        _fullScreen = new FullScreenWindow(this);
 
         _viewModel = new ClientMainViewModel(Connect, DisconnectAsync, Clipboard.SetText);
         DataContext = _viewModel;
         Loaded += OnLoaded;
+        Activated += (_, _) => ExitPopup.IsOpen = _fullScreen.IsActive;
+        Deactivated += (_, _) => ExitPopup.IsOpen = false;
     }
 
     private void OnLoaded(object sender, RoutedEventArgs e)
@@ -33,6 +40,7 @@ public partial class MainWindow : Window
             return;
         }
 
+        ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
         var host = new NativeVideoHost(VideoHostRole.Client);
         _videoHost = host;
         host.Loaded += OnVideoHostLoaded;
@@ -68,6 +76,65 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             _viewModel.SetReady(false);
+            _viewModel.ReportError(error);
+        }
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
+        base.OnClosed(e);
+    }
+
+    private void OnThreadMessage(ref MSG message, ref bool handled)
+    {
+        // 영상 HWND에 포커스가 있어도 WPF로 전달되기 전 같은 UI 스레드에서 처리한다.
+        const int keyDown = 0x0100;
+        if (handled || !IsActive || _isClosing || message.message != keyDown ||
+            Keyboard.Modifiers != ModifierKeys.None)
+        {
+            return;
+        }
+
+        var key = KeyInterop.KeyFromVirtualKey((int)message.wParam);
+        if ((key == Key.F11 && _viewModel.CanViewVideo) || (key == Key.Escape && _fullScreen.IsActive))
+        {
+            handled = true;
+            // 키를 누르고 있을 때 발생하는 자동 반복은 무시한다.
+            if ((message.lParam & (1 << 30)) == 0)
+            {
+                SetFullScreen(!_fullScreen.IsActive);
+            }
+        }
+    }
+
+    private void OnFullScreenClick(object sender, RoutedEventArgs e)
+    {
+        SetFullScreen(!_fullScreen.IsActive);
+    }
+
+    private void SetFullScreen(bool enabled)
+    {
+        if (enabled == _fullScreen.IsActive || (enabled && !_viewModel.CanViewVideo))
+        {
+            return;
+        }
+
+        try
+        {
+            if (enabled)
+            {
+                _fullScreen.Enter();
+                ExitPopup.IsOpen = IsActive;
+            }
+            else
+            {
+                ExitPopup.IsOpen = false;
+                _fullScreen.Exit();
+            }
+        }
+        catch (Exception error)
+        {
             _viewModel.ReportError(error);
         }
     }
@@ -143,6 +210,7 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
+            SetFullScreen(false);
             _viewModel.ReportError(error);
             _disconnectCompletion?.TrySetException(error);
             _disconnectCompletion = null;
@@ -160,6 +228,10 @@ public partial class MainWindow : Window
         int result = state == ClientConnectionState.Faulted ? _videoHost.GetLastResult() : 0;
 
         _viewModel.UpdateConnectionState(state, result);
+        if (!_viewModel.CanViewVideo)
+        {
+            SetFullScreen(false);
+        }
 
         if (state == ClientConnectionState.Faulted)
         {
@@ -211,6 +283,7 @@ public partial class MainWindow : Window
         }
 
         _isClosing = true;
+        SetFullScreen(false);
         _viewModel.SetClosing(true);
 
         try

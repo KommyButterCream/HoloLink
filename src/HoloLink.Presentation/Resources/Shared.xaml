@@ -43,13 +43,32 @@
                     <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
                         <AdornerDecorator>
                             <DockPanel>
-                                <controls:TitleBar DockPanel.Dock="Top"/>
+                                <controls:TitleBar x:Name="TitleBar" DockPanel.Dock="Top"/>
                                 <ContentPresenter/>
                             </DockPanel>
                         </AdornerDecorator>
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="interop:FullScreenWindow.IsFullScreen" Value="True">
+                            <Setter TargetName="TitleBar" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <!-- 작은 모니터에서도 전체 화면이 최소 창 크기에 제한되지 않게 한다. -->
+            <Trigger Property="interop:FullScreenWindow.IsFullScreen" Value="True">
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="MinHeight" Value="0"/>
+                <Setter Property="ResizeMode" Value="NoResize"/>
+                <Setter Property="WindowChrome.WindowChrome">
+                    <Setter.Value>
+                        <WindowChrome CaptionHeight="0" ResizeBorderThickness="0"
+                                      GlassFrameThickness="0" UseAeroCaptionButtons="False"/>
+                    </Setter.Value>
+                </Setter>
+            </Trigger>
+        </Style.Triggers>
     </Style>
 </ResourceDictionary>
