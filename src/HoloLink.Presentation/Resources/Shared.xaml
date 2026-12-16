@@ -6,6 +6,12 @@
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Dimensions.xaml"/>
         <ResourceDictionary Source="Typography.xaml"/>
+        <ResourceDictionary Source="Icons.xaml"/>
+        <ResourceDictionary Source="../Styles/Common.xaml"/>
+        <ResourceDictionary Source="../Styles/Buttons.xaml"/>
+        <ResourceDictionary Source="../Styles/Navigation.xaml"/>
+        <ResourceDictionary Source="../Styles/Inputs.xaml"/>
+        <ResourceDictionary Source="../Styles/Tracks.xaml"/>
     </ResourceDictionary.MergedDictionaries>
 
     <Style x:Key="MainWindowStyle" TargetType="Window">
@@ -36,49 +42,6 @@
                             </DockPanel>
                         </AdornerDecorator>
                     </Border>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-
-    <Style x:Key="SettingInputStyle" TargetType="TextBox">
-        <Setter Property="Height" Value="{StaticResource InputHeight}"/>
-        <Setter Property="Padding" Value="{StaticResource InputPadding}"/>
-        <Setter Property="VerticalContentAlignment" Value="Center"/>
-        <Setter Property="Background" Value="{DynamicResource InputBackgroundBrush}"/>
-        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
-        <Setter Property="BorderBrush" Value="{DynamicResource InputBorderBrush}"/>
-        <Setter Property="CaretBrush" Value="{DynamicResource PrimaryTextBrush}"/>
-        <Style.Triggers>
-            <Trigger Property="IsEnabled" Value="False">
-                <Setter Property="Foreground" Value="{DynamicResource DisabledTextBrush}"/>
-            </Trigger>
-        </Style.Triggers>
-    </Style>
-
-    <Style x:Key="ActionButtonStyle" TargetType="Button">
-        <Setter Property="Background" Value="{DynamicResource PrimaryButtonBrush}"/>
-        <Setter Property="Foreground" Value="{DynamicResource PrimaryButtonTextBrush}"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Cursor" Value="Hand"/>
-        <Setter Property="Template">
-            <Setter.Value>
-                <ControlTemplate TargetType="Button">
-                    <Border x:Name="Surface" CornerRadius="{StaticResource ControlCornerRadius}"
-                            Background="{TemplateBinding Background}">
-                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property="IsMouseOver" Value="True">
-                            <Setter TargetName="Surface" Property="Opacity" Value="0.88"/>
-                        </Trigger>
-                        <Trigger Property="IsPressed" Value="True">
-                            <Setter TargetName="Surface" Property="Opacity" Value="0.75"/>
-                        </Trigger>
-                        <Trigger Property="IsEnabled" Value="False">
-                            <Setter TargetName="Surface" Property="Opacity" Value="0.55"/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>

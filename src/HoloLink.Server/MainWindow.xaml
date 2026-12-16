@@ -34,13 +34,23 @@
                 <StackPanel Orientation="Horizontal"
                             Margin="0,6,0,0">
 
-                    <TextBlock Text="{Binding StatusText}"
-                               Style="{StaticResource SecondaryTextStyle}"/>
+                    <Label Content="{Binding StatusText}" VerticalAlignment="Center">
+                        <Label.Style>
+                            <Style TargetType="Label" BasedOn="{StaticResource StatusBadgeStyle}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsCapturing}" Value="True">
+                                        <Setter Property="Background" Value="{DynamicResource SuccessBackgroundBrush}"/>
+                                        <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Label.Style>
+                    </Label>
 
-                    <TextBlock Text=" · "
+                    <TextBlock VerticalAlignment="Center" Text=" · "
                                Foreground="{DynamicResource SecondaryTextBrush}"/>
 
-                    <TextBlock Text="{Binding ClientCountText}"
+                    <TextBlock VerticalAlignment="Center" Text="{Binding ClientCountText}"
                                Style="{StaticResource SecondaryTextStyle}"/>
 
                 </StackPanel>
@@ -52,9 +62,8 @@
                     VerticalAlignment="Center"
                     Content="{Binding ActionText}"
                     Command="{Binding ToggleCaptureCommand}">
-
                 <Button.Style>
-                    <Style TargetType="Button" BasedOn="{StaticResource ActionButtonStyle}">
+                    <Style TargetType="Button" BasedOn="{StaticResource PrimaryButtonStyle}">
                         <Style.Triggers>
                             <DataTrigger Binding="{Binding IsCapturing}" Value="True">
                                 <Setter Property="Background" Value="{DynamicResource NeutralButtonBrush}"/>
@@ -63,15 +72,12 @@
                         </Style.Triggers>
                     </Style>
                 </Button.Style>
-
             </Button>
         </Grid>
 
         <!-- 서버 설정 -->
         <Border Grid.Row="1"
-                Background="{DynamicResource CardBackgroundBrush}"
-                CornerRadius="{StaticResource CardCornerRadius}"
-                Padding="14"
+                Style="{StaticResource CardStyle}"
                 Margin="{StaticResource SectionBottomMargin}">
 
             <StackPanel Orientation="Horizontal"
