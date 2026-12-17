@@ -18,6 +18,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     private string _serverAddress = "127.0.0.1";
     private string _port = "9000";
     private string _errorMessage = string.Empty;
+    private ClientStatistics? _statistics;
     private bool _isReady;
     private bool _isClosing;
 
@@ -46,7 +47,40 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     public bool HasActiveConnection => ConnectionState is ClientConnectionState.Connecting
         or ClientConnectionState.Connected or ClientConnectionState.Disconnecting;
 
-    public string VideoFormat => ConnectionState == ClientConnectionState.Connected ? "H.264" : "—";
+    public string ResolutionText => _statistics is { } data ? $"{data.Width} × {data.Height}" : "—";
+    public string VideoFormat => _statistics?.Codec == VideoCodec.H264 ? "H.264" : "—";
+    public string PresentedFpsText => _statistics?.PresentedFps?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
+    public string ReceivedMbpsText => _statistics?.ReceivedMbps?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
+    public string RoundTripTimeText => _statistics?.RoundTripTimeMs?.ToString("F2", CultureInfo.InvariantCulture) ?? "—";
+
+    public void UpdateStatistics(ClientStatistics? statistics)
+    {
+        // 종료가 시작된 뒤 들어온 값은 다음 연결 화면에 남기지 않는다.
+        var next = CanViewVideo ? statistics : null;
+        var previous = _statistics;
+        _statistics = next;
+
+        if (previous?.Width != next?.Width || previous?.Height != next?.Height)
+        {
+            OnPropertyChanged(nameof(ResolutionText));
+        }
+        if (previous?.Codec != next?.Codec)
+        {
+            OnPropertyChanged(nameof(VideoFormat));
+        }
+        if (previous?.PresentedFps != next?.PresentedFps)
+        {
+            OnPropertyChanged(nameof(PresentedFpsText));
+        }
+        if (previous?.ReceivedMbps != next?.ReceivedMbps)
+        {
+            OnPropertyChanged(nameof(ReceivedMbpsText));
+        }
+        if (previous?.RoundTripTimeMs != next?.RoundTripTimeMs)
+        {
+            OnPropertyChanged(nameof(RoundTripTimeText));
+        }
+    }
 
     public string CopyFeedback { get; private set; } = string.Empty;
 
@@ -130,7 +164,6 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ConnectionState));
         OnPropertyChanged(nameof(HasActiveConnection));
         OnPropertyChanged(nameof(VideoTitle));
-        OnPropertyChanged(nameof(VideoFormat));
         SetCopyFeedback(string.Empty);
         OnPropertyChanged(nameof(StatusText));
         OnPropertyChanged(nameof(ConnectionButtonText));
@@ -246,6 +279,11 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
 
     private void NotifyAvailabilityChanged()
     {
+        if (!CanViewVideo)
+        {
+            UpdateStatistics(null);
+        }
+
         OnPropertyChanged(nameof(CanViewVideo));
         OnPropertyChanged(nameof(CanEditEndpoint));
         CopyAddressCommand.NotifyCanExecuteChanged();

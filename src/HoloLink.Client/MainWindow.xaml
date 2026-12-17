@@ -44,13 +44,12 @@
         </controls:Workspace.VideoCaption>
 
         <controls:Workspace.Metrics>
-            <!-- Runtime에서 실측값을 제공하기 전에는 예시 수치를 표시하지 않는다. -->
             <UniformGrid Rows="1" Columns="3">
                 <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,1,0" Padding="12,4">
                     <StackPanel>
                         <TextBlock Text="표시 프레임률" Style="{StaticResource CaptionTextStyle}"/>
                         <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
-                            <Run Text="—"/>
+                            <Run Text="{Binding PresentedFpsText, Mode=OneWay}"/>
                             <Run Text="fps" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         </TextBlock>
                     </StackPanel>
@@ -59,16 +58,17 @@
                     <StackPanel>
                         <TextBlock Text="수신 비트레이트" Style="{StaticResource CaptionTextStyle}"/>
                         <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
-                            <Run Text="—"/>
+                            <Run Text="{Binding ReceivedMbpsText, Mode=OneWay}"/>
                             <Run Text="Mbps" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         </TextBlock>
                     </StackPanel>
                 </Border>
                 <Border BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="0,0,0,0" Padding="12,4">
                     <StackPanel>
-                        <TextBlock Text="디코딩 시간" Style="{StaticResource CaptionTextStyle}"/>
+                        <TextBlock Text="네트워크 지연" Style="{StaticResource CaptionTextStyle}"
+                                   ToolTip="Heartbeat 요청부터 응답까지의 왕복 시간(RTT)"/>
                         <TextBlock Style="{StaticResource HeadingTextStyle}" Margin="0,4,0,0">
-                            <Run Text="—"/>
+                            <Run Text="{Binding RoundTripTimeText, Mode=OneWay}"/>
                             <Run Text="ms" FontSize="12" Foreground="{DynamicResource SecondaryTextBrush}"/>
                         </TextBlock>
                     </StackPanel>
@@ -131,7 +131,7 @@
                         </DockPanel>
                         <DockPanel Margin="0,14,0,0">
                             <TextBlock Text="수신 해상도" Style="{StaticResource SecondaryTextStyle}"/>
-                            <TextBlock Text="—" HorizontalAlignment="Right"/>
+                            <TextBlock Text="{Binding ResolutionText}" HorizontalAlignment="Right"/>
                         </DockPanel>
                         <DockPanel Margin="0,14,0,0">
                             <TextBlock Text="영상 형식" Style="{StaticResource SecondaryTextStyle}"/>

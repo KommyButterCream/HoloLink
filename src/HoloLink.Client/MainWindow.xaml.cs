@@ -14,6 +14,10 @@ public partial class MainWindow : Window
 {
     private readonly ClientMainViewModel _viewModel;
     private readonly FullScreenWindow _fullScreen;
+    private readonly DispatcherTimer _statisticsTimer = new(DispatcherPriority.Background)
+    {
+        Interval = TimeSpan.FromSeconds(1)
+    };
     private NativeVideoHost? _videoHost;
     private TaskCompletionSource? _disconnectCompletion;
     private bool _isClosing;
@@ -25,6 +29,8 @@ public partial class MainWindow : Window
         _fullScreen = new FullScreenWindow(this);
 
         _viewModel = new ClientMainViewModel(Connect, DisconnectAsync, Clipboard.SetText);
+        _statisticsTimer.Tick += OnStatisticsTick;
+        _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         DataContext = _viewModel;
         Loaded += OnLoaded;
         Activated += (_, _) => ExitPopup.IsOpen = _fullScreen.IsActive;
@@ -82,8 +88,51 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _statisticsTimer.Stop();
+        _statisticsTimer.Tick -= OnStatisticsTick;
+        _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         ComponentDispatcher.ThreadFilterMessage -= OnThreadMessage;
         base.OnClosed(e);
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(ClientMainViewModel.CanViewVideo))
+        {
+            return;
+        }
+
+        if (!_viewModel.CanViewVideo)
+        {
+            _statisticsTimer.Stop();
+        }
+        else if (!_statisticsTimer.IsEnabled)
+        {
+            // 스트림 정보는 즉시 표시하고 이후에는 UI 스레드에서 초당 한 번만 조회한다.
+            _statisticsTimer.Start();
+            RefreshStatistics();
+        }
+    }
+
+    private void OnStatisticsTick(object? sender, EventArgs e) => RefreshStatistics();
+
+    private void RefreshStatistics()
+    {
+        if (!_viewModel.CanViewVideo || _videoHost is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _viewModel.UpdateStatistics(_videoHost.GetClientStatistics());
+        }
+        catch (System.Runtime.InteropServices.COMException error)
+        {
+            // 통계 조회 실패는 영상 연결과 분리하고 다음 주기에 다시 시도한다.
+            _viewModel.UpdateStatistics(null);
+            System.Diagnostics.Trace.TraceWarning("수신 통계 조회 실패 (0x{0:X8})", error.HResult);
+        }
     }
 
     private void OnThreadMessage(ref MSG message, ref bool handled)
