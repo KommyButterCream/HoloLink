@@ -18,6 +18,8 @@
 #include <vector>  // for std::vector
 #include <functional> // for std::function
 
+struct HoloLinkConnectedDevice;
+
 namespace HoloLink
 {
     class StreamingServer final
@@ -61,6 +63,7 @@ namespace HoloLink
         void SetKeyFrameRequestCallback(std::function<void()> callback);
         void SetClientCountChangedCallback(std::function<void()> callback);
         [[nodiscard]] std::size_t GetClientCount() const;
+        [[nodiscard]] std::size_t CopyConnectedDevices(std::span<HoloLinkConnectedDevice> devices) const;
 
     private:
         // =====================================================================
@@ -79,8 +82,9 @@ namespace HoloLink
         {
             IOCPNetwork::ConnectionId id{};
             ClientState state = ClientState::AwaitingReady;
-            std::chrono::steady_clock::time_point readyBy =
-                std::chrono::steady_clock::now() + std::chrono::seconds(5);
+            IOCPNetwork::NetworkEndpoint endpoint{};
+            std::chrono::steady_clock::time_point connectedAt = std::chrono::steady_clock::now();
+            std::chrono::steady_clock::time_point readyBy = connectedAt + std::chrono::seconds(5);
             std::chrono::steady_clock::time_point backlogSince{};
             std::size_t backlogBytes = 0;
             // 표시 전용이며 연결 식별에는 id를 사용한다.

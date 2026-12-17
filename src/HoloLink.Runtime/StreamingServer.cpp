@@ -1,17 +1,19 @@
 #include "StreamingServer.h"
+#include "HoloLinkRuntimeApi.h"
 
 #include "IOCPNetwork/IOCPNetwork/ClientSession.h"
 #include "IOCPNetwork/IOCPNetwork/PacketResult.h"
 #include "IOCPNetwork/IOCPNetwork/ServiceCallbacks.h"
 
 #include <algorithm> // for std::ranges::copy, std::min, std::ranges::find, std::ranges::count_if
-#include <chrono>    // for std::chrono::steady_clock, std::chrono::milliseconds
+#include <chrono>    // for std::chrono::steady_clock, std::chrono::milliseconds, std::chrono::microseconds, std::chrono::duration_cast
 #include <cstddef>   // for std::size_t
-#include <cstdint>   // for std::uint32_t, std::uint64_t
+#include <cstdint>   // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <initializer_list> // for std::initializer_list
 #include <exception> // for std::terminate
 #include <mutex>     // for std::lock_guard, std::mutex
 #include <new>       // for std::bad_alloc
+#include <span>      // for std::span
 #include <stdexcept> // for std::runtime_error, std::length_error
 #include <string_view> // for std::string_view
 #include <utility>   // for std::move
@@ -380,10 +382,66 @@ namespace HoloLink
         }));
     }
 
+    std::size_t StreamingServer::CopyConnectedDevices(std::span<HoloLinkConnectedDevice> devices) const
+    {
+        // 연결 목록과 경과 시간은 한 시점에 복사하고 IOCP 조회는 잠금을 해제한 뒤 수행한다.
+        static_assert(sizeof(HoloLinkConnectedDevice::deviceName) == Protocol::MaxDeviceNameBytes + 1);
+        std::size_t count = 0;
+        {
+            std::lock_guard<std::mutex> lock(m_clientsMutex);
+            const auto active = std::ranges::count_if(m_clients, [](const Client& client)
+            {
+                return client.state != ClientState::Closing;
+            });
+            if (static_cast<std::size_t>(active) > devices.size())
+            {
+                return static_cast<std::size_t>(active);
+            }
+
+            const auto now = std::chrono::steady_clock::now();
+            for (const auto& client : m_clients)
+            {
+                if (client.state == ClientState::Closing)
+                {
+                    continue;
+                }
+
+                auto& item = devices[count++];
+                item = {};
+                item.index = client.id.index;
+                item.generation = client.id.generation;
+                item.state = static_cast<std::uint8_t>(client.state);
+                item.connectedMilliseconds = static_cast<std::uint64_t>(
+                    std::chrono::duration_cast<std::chrono::milliseconds>(now - client.connectedAt).count());
+                item.port = client.endpoint.port;
+                std::ranges::copy(client.endpoint.address, item.address);
+                std::ranges::copy(client.deviceName, item.deviceName);
+            }
+        }
+
+        // 복사 직후 연결이 종료되거나 아직 응답이 없으면 RTT를 미측정으로 둔다.
+        for (auto& item : devices.first(count))
+        {
+            std::chrono::microseconds elapsed{};
+            if (m_server.TryGetRoundTripTime({ item.index, item.generation }, elapsed))
+            {
+                item.roundTripMicroseconds = static_cast<std::uint64_t>(elapsed.count());
+                item.hasRoundTripTime = 1;
+            }
+        }
+
+        return count;
+    }
+
     void StreamingServer::OnConnected(IOCPNetwork::ClientSession& session)
     {
-        // 콜백 이후에도 연결을 식별할 수 있도록 세션의 ID만 보관한다.
+        // 연결 중 바뀌지 않는 상대 주소는 최초 한 번만 조회한다.
         const auto id = session.GetConnectionId();
+        IOCPNetwork::NetworkEndpoint endpoint{};
+        if (!m_server.TryGetRemoteEndpoint(id, endpoint))
+        {
+            endpoint = {};
+        }
 
         {
             std::lock_guard<std::mutex> lock(m_clientsMutex);
@@ -393,7 +451,7 @@ namespace HoloLink
                 return;
             }
 
-            m_clients.push_back(Client{ id, ClientState::AwaitingReady });
+            m_clients.push_back(Client{ id, ClientState::AwaitingReady, endpoint });
         }
 
         if (m_clientCountChangedCallback)

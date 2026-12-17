@@ -52,6 +52,8 @@ namespace HoloLink
             return m_renderResult.load();
         }
         [[nodiscard]] std::uint32_t GetClientCount() const;
+        [[nodiscard]] HRESULT GetConnectedDevices(
+            HoloLinkConnectedDevice* devices, std::uint32_t capacity, std::uint32_t& count) const;
 
         // =====================================================================
         // 캡처 제어

@@ -64,6 +64,11 @@ internal static partial class NativeMethods
         uint outputIndex,
         uint targetFps);
 
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetConnectedDevices")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static unsafe partial int ServerGetConnectedDevices(
+        nint server, NativeConnectedDevice* devices, uint capacity, out uint count);
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetDisplays")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static unsafe partial int ServerGetDisplays(

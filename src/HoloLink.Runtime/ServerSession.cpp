@@ -96,6 +96,23 @@ namespace HoloLink
         return static_cast<std::uint32_t>(m_run->server.GetClientCount());
     }
 
+    HRESULT ServerSession::GetConnectedDevices(
+        HoloLinkConnectedDevice* devices, 
+        std::uint32_t capacity, 
+        std::uint32_t& count) const
+    {
+        // 공유 전과 종료 후에는 빈 목록을 반환한다.
+        count = 0;
+        if (!m_run)
+        {
+            return S_OK;
+        }
+
+        count = static_cast<std::uint32_t>(m_run->server.CopyConnectedDevices({ devices, capacity }));
+
+        return devices && count > capacity ? HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER) : S_OK;
+    }
+
     HRESULT ServerSession::StartCapture(std::uint32_t outputIndex, std::uint32_t targetFps)
     {
         // 미리보기는 네트워크를 열지 않는다.

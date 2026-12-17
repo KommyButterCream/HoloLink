@@ -82,6 +82,12 @@ public sealed class NativeVideoHost : HwndHost
         SetCaptureState(ServerCaptureState.Starting, 0);
     }
 
+    public IReadOnlyList<ConnectedDevice> GetConnectedDevices()
+    {
+        VerifyAccess();
+        return GetServer().GetConnectedDevices();
+    }
+
     public IReadOnlyList<ServerDisplay> GetDisplays()
     {
         VerifyAccess();

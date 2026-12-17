@@ -10,7 +10,7 @@
 
 #include <Windows.h>
 
-#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 
 #ifdef HOLOLINK_RUNTIME_EXPORTS
 #define HOLOLINK_RUNTIME_API __declspec(dllexport)
@@ -27,6 +27,20 @@ namespace HoloLink
 // 내부 객체의 주소만 전달하며 호출자는 내용을 접근하거나 직접 삭제하지 않는다.
 using HoloLinkServerHandle = HoloLink::ServerSession*;
 using HoloLinkClientHandle = HoloLink::ClientSession*;
+
+// 연결 식별자는 공유 세션 내에서만 유효하다. 포트 0은 주소 미확인을 뜻한다.
+struct HoloLinkConnectedDevice
+{
+    std::uint64_t generation = 0;
+    std::uint64_t connectedMilliseconds = 0;
+    std::uint64_t roundTripMicroseconds = 0;
+    std::uint32_t index = 0;
+    std::uint8_t address[4]{};
+    std::uint16_t port = 0;
+    std::uint8_t state = 0; // 0 준비 대기, 1 첫 IDR 대기, 2 송출 중
+    std::uint8_t hasRoundTripTime = 0;
+    char deviceName[65]{}; // UTF-8, 종단 문자 포함
+};
 
 // 현재 데스크톱 구성에서만 유효한 출력 정보다. 배열 순번과 outputIndex는 다를 수 있다.
 // monitor는 비교용으로 빌린 핸들이며 영구 저장하거나 해제하지 않는다.
@@ -173,6 +187,14 @@ extern "C"
 		HoloLink_ServerGetClientCount(
 			HoloLinkServerHandle server,
 			std::uint32_t* clientCount) noexcept;
+
+	// 용량이 부족하면 목록을 쓰지 않고 필요한 개수를 반환한다. nullptr과 0은 개수 조회다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ServerGetConnectedDevices(
+			HoloLinkServerHandle server,
+			HoloLinkConnectedDevice* devices,
+			std::uint32_t capacity,
+			std::uint32_t* count) noexcept;
 
 	// 신규 제출을 중단하고 비동기 정지를 요청한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl

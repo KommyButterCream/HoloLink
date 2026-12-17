@@ -9,6 +9,7 @@
 namespace
 {
 	// x64 P/Invoke 구조체의 필드 크기와 정렬이 달라지면 Managed 선언도 함께 변경한다.
+	static_assert(sizeof(HoloLinkConnectedDevice) == 104);
 	static_assert(sizeof(HoloLinkDisplayInfo) == 112);
 	static_assert(sizeof(HoloLinkServerConfig) == 136);
 	static_assert(sizeof(HoloLinkClientStatistics) == 48);
@@ -59,7 +60,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 9U;
+	return 10U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -186,6 +187,30 @@ HoloLink_ServerGetRenderResult(HoloLinkServerHandle server, HRESULT* result) noe
 			*result = session.GetRenderResult();
 
 			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ServerGetConnectedDevices(
+	HoloLinkServerHandle server,
+	HoloLinkConnectedDevice* devices,
+	std::uint32_t capacity,
+	std::uint32_t* count) noexcept
+{
+	if (!count)
+	{
+		return E_POINTER;
+	}
+
+	*count = 0;
+	if (!devices && capacity != 0)
+	{
+		return E_INVALIDARG;
+	}
+
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
+		{
+			return session.GetConnectedDevices(devices, capacity, *count);
 		});
 }
 

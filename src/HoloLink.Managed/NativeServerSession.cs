@@ -200,6 +200,53 @@ public sealed class NativeServerSession : IDisposable
         }
     }
 
+    public unsafe IReadOnlyList<ConnectedDevice> GetConnectedDevices()
+    {
+        VerifyAccessAndLifetime();
+
+        // 현재 서버의 최대 연결 수까지는 한 번의 호출로 조회한다.
+        const int insufficientBuffer = unchecked((int)0x8007007A);
+        NativeConnectedDevice* buffer = stackalloc NativeConnectedDevice[8];
+        int result = NativeMethods.ServerGetConnectedDevices(_handle, buffer, 8, out uint count);
+        if (result != insufficientBuffer)
+        {
+            ThrowIfFailed(result, "연결된 기기 조회");
+            return ConvertDevices(new ReadOnlySpan<NativeConnectedDevice>(buffer, checked((int)count)));
+        }
+
+        // 향후 서버 연결 한도가 늘어나면 필요한 크기로 다시 조회한다.
+        for (int attempt = 0; attempt < 3; ++attempt)
+        {
+            var expanded = new NativeConnectedDevice[checked((int)count)];
+            fixed (NativeConnectedDevice* devices = expanded)
+            {
+                result = NativeMethods.ServerGetConnectedDevices(_handle, devices, (uint)expanded.Length, out count);
+            }
+            if (result != insufficientBuffer)
+            {
+                ThrowIfFailed(result, "연결된 기기 조회");
+                return ConvertDevices(expanded.AsSpan(0, checked((int)count)));
+            }
+        }
+
+        throw new InvalidOperationException("연결 목록이 변경되었습니다. 다시 조회해 주세요.");
+    }
+
+    private static IReadOnlyList<ConnectedDevice> ConvertDevices(ReadOnlySpan<NativeConnectedDevice> devices)
+    {
+        if (devices.IsEmpty)
+        {
+            return Array.Empty<ConnectedDevice>();
+        }
+
+        var items = new ConnectedDevice[devices.Length];
+        for (int i = 0; i < items.Length; ++i)
+        {
+            items[i] = devices[i].ToManaged();
+        }
+        return items;
+    }
+
     public uint GetClientCount()
     {
         VerifyAccessAndLifetime();
