@@ -72,6 +72,7 @@
         </Style.Triggers>
     </Style>
     <Style x:Key="DetailsWindowStyle" TargetType="Window" BasedOn="{StaticResource MainWindowStyle}">
+        <Setter Property="interop:WindowBackdrop.RoundCorners" Value="True"/>
         <Setter Property="ShowInTaskbar" Value="False"/>
         <Setter Property="ResizeMode" Value="NoResize"/>
         <Setter Property="MinWidth" Value="0"/>
@@ -85,7 +86,9 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Window">
-                    <Border Background="{TemplateBinding Background}" Padding="22,12,22,22">
+                    <Border Background="{TemplateBinding Background}" Padding="21,11,21,21"
+                            CornerRadius="8" SnapsToDevicePixels="True"
+                            BorderBrush="{DynamicResource DialogBorderBrush}" BorderThickness="1">
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" Height="36">
                                 <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" IsCancel="True"

@@ -7,9 +7,13 @@ internal static class DwmNativeMethods
     internal enum WindowAttribute
     {
         UseImmersiveDarkMode = 20,
+        WindowCornerPreference = 33,
+        BorderColor = 34,
         SystemBackdropType = 38
     }
 
+    internal const int RoundWindowCorners = 2;
+    internal const int NoBorderColor = -2;
     internal const int MainWindowBackdrop = 2;
 
     [DllImport("dwmapi.dll", ExactSpelling = true)]

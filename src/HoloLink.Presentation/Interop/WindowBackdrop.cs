@@ -9,6 +9,14 @@ namespace HoloLink.Presentation.Interop;
 
 public static class WindowBackdrop
 {
+    public static readonly DependencyProperty RoundCornersProperty =
+        DependencyProperty.RegisterAttached("RoundCorners", typeof(bool), typeof(WindowBackdrop),
+            new PropertyMetadata(false));
+
+    public static bool GetRoundCorners(Window window) => (bool)window.GetValue(RoundCornersProperty);
+
+    public static void SetRoundCorners(Window window, bool value) => window.SetValue(RoundCornersProperty, value);
+
     // 테마 리소스가 교체되면 이미 열린 창도 같은 경로로 DWM 설정을 갱신한다.
     public static readonly DependencyProperty ThemeProperty =
         DependencyProperty.RegisterAttached(
@@ -65,6 +73,13 @@ public static class WindowBackdrop
         {
             int dark = GetTheme(window) == AppTheme.Dark ? 1 : 0;
             DwmSetWindowAttribute(hwnd, WindowAttribute.UseImmersiveDarkMode, dark, sizeof(int));
+
+            if (GetRoundCorners(window))
+            {
+                // 실제 창 모서리는 DWM이 자르고 테두리는 WPF가 한 번만 그린다.
+                DwmSetWindowAttribute(hwnd, WindowAttribute.WindowCornerPreference, RoundWindowCorners, sizeof(int));
+                DwmSetWindowAttribute(hwnd, WindowAttribute.BorderColor, NoBorderColor, sizeof(int));
+            }
 
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) && !SystemParameters.HighContrast)
             {
