@@ -4,7 +4,7 @@
 #include "IOCPNetwork/IOCPNetwork/PacketResult.h"
 #include "IOCPNetwork/IOCPNetwork/ServiceCallbacks.h"
 
-#include <algorithm> // for std::min, std::ranges::find, std::ranges::count_if
+#include <algorithm> // for std::ranges::copy, std::min, std::ranges::find, std::ranges::count_if
 #include <chrono>    // for std::chrono::steady_clock, std::chrono::milliseconds
 #include <cstddef>   // for std::size_t
 #include <cstdint>   // for std::uint32_t, std::uint64_t
@@ -13,6 +13,7 @@
 #include <mutex>     // for std::lock_guard, std::mutex
 #include <new>       // for std::bad_alloc
 #include <stdexcept> // for std::runtime_error, std::length_error
+#include <string_view> // for std::string_view
 #include <utility>   // for std::move
 #include <functional> // for std::function
 
@@ -40,8 +41,7 @@ namespace HoloLink
             throw std::runtime_error("Failed to register streaming server connection events.");
         }
 
-        // StreamReadyId, RequestKeyFrameId 는 동일한 epoch value 를 송수신하므로
-        // 동일한 패킷 핸드러를 사용, 등록한다.
+        // 두 제어 패킷의 세대 검사와 IDR 요청 처리를 공유한다.
         for (const auto id : { Protocol::StreamReadyId, Protocol::RequestKeyFrameId })
         {
             const auto result = m_server.RegisterPacketHandler(id,
@@ -82,7 +82,7 @@ namespace HoloLink
         if (!Protocol::IsValidStreamInfo(streamInfo) ||
             options.maxConnections == 0 ||
             options.network.maxSendPacketSize < Protocol::MaxWirePacketBytes ||
-            options.network.maxRecvPacketSize < IOCPNetwork::PacketHeaderSize + Protocol::StreamEpochBytes)
+            options.network.maxRecvPacketSize < IOCPNetwork::PacketHeaderSize + Protocol::MaxStreamReadyBytes)
         {
             return { IOCPNetwork::StartError::InvalidOptions };
         }
@@ -443,10 +443,13 @@ namespace HoloLink
 
         std::uint64_t epoch = Protocol::InvalidEpoch;
 
-        if (!Protocol::ReadStreamEpoch(
-            packet.View().payload,
-            epoch) ||
-            epoch != m_streamInfo.epoch)
+        std::string_view deviceName;
+        const auto payload = packet.View().payload;
+        const bool valid = ready
+            ? Protocol::ReadStreamReady(payload, epoch, deviceName)
+            : Protocol::ReadStreamEpoch(payload, epoch);
+
+        if (!valid || epoch != m_streamInfo.epoch)
         {
             DisconnectClient(id);
 
@@ -465,9 +468,8 @@ namespace HoloLink
                 if (ready && found->state == ClientState::AwaitingReady &&
                     std::chrono::steady_clock::now() < found->readyBy)
                 {
-                    // StreamReady 패킷에 대한 처리
-                    // 클라이언트가 처음 패킷을 받는 상황에서는 AwaitingReady 이므로
-                    // Ready 상태가 확인되면 IDR 대기 상태로 변경해준다.
+                    // 패킷 반납 전에 최초 준비 응답의 이름을 연결별 버퍼에 복사한다.
+                    std::ranges::copy(deviceName, found->deviceName.begin());
                     found->state = ClientState::AwaitingIdr;
                     accepted = true;
                 }

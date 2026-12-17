@@ -8,6 +8,7 @@
 #include "IOCPNetwork/IOCPNetwork/NetworkTypes.h"
 #include "IOCPNetwork/IOCPNetwork/Packet.h"
 
+#include <array>   // for std::array
 #include <chrono>  // for std::chrono::steady_clock, std::chrono::seconds
 #include <atomic>  // for std::atomic
 #include <cstddef> // for std::size_t
@@ -82,6 +83,8 @@ namespace HoloLink
                 std::chrono::steady_clock::now() + std::chrono::seconds(5);
             std::chrono::steady_clock::time_point backlogSince{};
             std::size_t backlogBytes = 0;
+            // 표시 전용이며 연결 식별에는 id를 사용한다.
+            std::array<char, Protocol::MaxDeviceNameBytes + 1> deviceName{};
         };
 
         // =====================================================================

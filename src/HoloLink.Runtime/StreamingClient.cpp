@@ -4,17 +4,45 @@
 #include "IOCPNetwork/IOCPNetwork/PacketResult.h"
 #include "IOCPNetwork/IOCPNetwork/ServiceCallbacks.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+
 #include <array>     // for std::array
 #include <chrono>    // for std::chrono::microseconds
-#include <cstddef>   // for std::byte
+#include <cstddef>   // for std::byte, std::size_t
 #include <cstdint>   // for std::uint64_t
 #include <exception> // for std::terminate
 #include <new>       // for std::bad_alloc
+#include <span>      // for std::span
+#include <string_view> // for std::string_view
 #include <stdexcept> // for std::runtime_error
 #include <utility>   // for std::move
 
 namespace HoloLink
 {
+    namespace
+    {
+        std::string_view ReadDeviceName(std::array<char, Protocol::MaxDeviceNameBytes>& buffer) noexcept
+        {
+            // 기기 이름을 가져오지 못해도 스트림 수신은 계속한다.
+            wchar_t name[MAX_COMPUTERNAME_LENGTH + 1]{};
+            DWORD count = MAX_COMPUTERNAME_LENGTH + 1;
+            if (!::GetComputerNameW(name, &count))
+            {
+                return {};
+            }
+
+            const int bytes = ::WideCharToMultiByte(
+                CP_UTF8, WC_ERR_INVALID_CHARS, name, static_cast<int>(count),
+                buffer.data(), static_cast<int>(buffer.size()), nullptr, nullptr);
+
+            const std::string_view result(buffer.data(), static_cast<std::size_t>(bytes));
+            return Protocol::IsValidDeviceName(result) ? result : std::string_view{};
+        }
+    }
+
     StreamingClient::StreamingClient()
     {
         // 연결 이벤트와 수신 패킷 핸들러는 생성 시 한 번만 등록한다.
@@ -99,7 +127,7 @@ namespace HoloLink
             !callbacks.frame ||
             !callbacks.disconnected ||
             options.network.maxRecvPacketSize < Protocol::MaxWirePacketBytes ||
-            options.network.maxSendPacketSize < IOCPNetwork::PacketHeaderSize + Protocol::StreamEpochBytes)
+            options.network.maxSendPacketSize < IOCPNetwork::PacketHeaderSize + Protocol::MaxStreamReadyBytes)
         {
             return { IOCPNetwork::StartError::InvalidOptions };
         }
@@ -226,9 +254,29 @@ namespace HoloLink
     bool StreamingClient::SendStreamControl(IOCPNetwork::PacketId id, std::uint64_t epoch) noexcept
     {
         // 현재 연결과 스트림 세대에만 유효한 제어 패킷을 보낸다.
-        std::array<std::byte, Protocol::StreamEpochBytes> payload{};
+        std::array<std::byte, Protocol::MaxStreamReadyBytes> buffer{};
+        std::span<std::byte> payload(buffer);
 
-        if (!Protocol::WriteStreamEpoch(payload, epoch))
+        if (id == Protocol::StreamReadyId)
+        {
+            std::array<char, Protocol::MaxDeviceNameBytes> nameBuffer{};
+            const auto name = ReadDeviceName(nameBuffer);
+            payload = payload.first(Protocol::StreamReadyHeaderBytes + name.size());
+
+            if (!Protocol::WriteStreamReady(payload, epoch, name))
+            {
+                return false;
+            }
+        }
+        else if (id == Protocol::RequestKeyFrameId)
+        {
+            payload = payload.first(Protocol::StreamEpochBytes);
+            if (!Protocol::WriteStreamEpoch(payload, epoch))
+            {
+                return false;
+            }
+        }
+        else
         {
             return false;
         }

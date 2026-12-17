@@ -6,14 +6,16 @@
 #include <cstdint> // for std::uint16_t, std::uint32_t, std::uint64_t
 #include <span>    // for std::span
 
+#include <string_view> // for std::string_view
+
 namespace HoloLink::Protocol
 {
     // =====================================================================
     // 프로토콜 버전 / 패킷 식별자
     // =====================================================================
 
-    // v3부터 수신 중에도 RequestKeyFrame으로 IDR을 다시 요청할 수 있다.
-    inline constexpr std::uint16_t Version = 3;
+    // v4부터 StreamReady에 UTF-8 기기 이름을 포함한다.
+    inline constexpr std::uint16_t Version = 4;
     inline constexpr IOCPNetwork::PacketId StreamInfoId = 1000;
     inline constexpr IOCPNetwork::PacketId StreamReadyId = 1001;
     inline constexpr IOCPNetwork::PacketId FrameChunkId = 1002;
@@ -40,7 +42,10 @@ namespace HoloLink::Protocol
 
     // 본문 크기에는 IOCPNetwork의 공통 헤더를 포함하지 않는다.
     inline constexpr std::size_t StreamInfoBytes = 24;
-    inline constexpr std::size_t StreamEpochBytes = 8; // 준비 완료와 IDR 재요청은 동일한 세대 번호를 전송한다.
+    inline constexpr std::size_t StreamEpochBytes = 8;
+    inline constexpr std::size_t MaxDeviceNameBytes = 64;
+    inline constexpr std::size_t StreamReadyHeaderBytes = StreamEpochBytes + sizeof(std::uint16_t);
+    inline constexpr std::size_t MaxStreamReadyBytes = StreamReadyHeaderBytes + MaxDeviceNameBytes;
     inline constexpr std::size_t FrameChunkHeaderBytes = 32;
     inline constexpr std::size_t MaxWirePacketBytes = 32 * 1024;
     inline constexpr std::size_t MaxPayloadBytes = MaxWirePacketBytes - IOCPNetwork::PacketHeaderSize;
@@ -54,7 +59,7 @@ namespace HoloLink::Protocol
     static_assert(MaxWirePacketBytes > IOCPNetwork::PacketHeaderSize);
     static_assert(MaxPayloadBytes > FrameChunkHeaderBytes);
     static_assert(StreamInfoBytes <= MaxPayloadBytes);
-    static_assert(StreamEpochBytes <= MaxPayloadBytes);
+    static_assert(MaxStreamReadyBytes <= MaxPayloadBytes);
 
     // =====================================================================
     // 스트림 정보 / 송신 프레임
@@ -116,6 +121,15 @@ namespace HoloLink::Protocol
     [[nodiscard]] bool WriteStreamInfo(std::span<std::byte> destination, const StreamInfo& info) noexcept;
 
     [[nodiscard]] bool ReadStreamInfo(std::span<const std::byte> source, StreamInfo& info) noexcept;
+
+    [[nodiscard]] bool IsValidDeviceName(std::string_view name) noexcept;
+
+    [[nodiscard]] bool WriteStreamReady(
+        std::span<std::byte> destination, std::uint64_t epoch, std::string_view deviceName) noexcept;
+
+    // 반환된 이름은 수신 패킷의 메모리를 참조한다.
+    [[nodiscard]] bool ReadStreamReady(
+        std::span<const std::byte> source, std::uint64_t& epoch, std::string_view& deviceName) noexcept;
 
     [[nodiscard]] bool WriteStreamEpoch(std::span<std::byte> destination, std::uint64_t epoch) noexcept;
 

@@ -1,5 +1,10 @@
 #include "StreamProtocol.h"
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <Windows.h>
+
 #include <algorithm> // for std::min
 #include <bit>       // for std::endian
 #include <concepts>  // for std::unsigned_integral
@@ -7,6 +12,8 @@
 #include <cstdint>   // for std::uint16_t, std::uint32_t, std::uint64_t
 #include <cstring>   // for std::memcpy
 #include <span>      // for std::span
+
+#include <string_view> // for std::string_view
 
 namespace HoloLink::Protocol
 {
@@ -98,6 +105,87 @@ namespace HoloLink::Protocol
         }
 
         info = result;
+
+        return true;
+    }
+
+    bool IsValidDeviceName(std::string_view name) noexcept
+    {
+        // 이름 조회 실패는 길이 0으로 표시한다.
+        if (name.empty())
+        {
+            return true;
+        }
+
+        if (name.size() > MaxDeviceNameBytes)
+        {
+            return false;
+        }
+
+        wchar_t text[MaxDeviceNameBytes]{};
+        const int length = ::MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, name.data(), static_cast<int>(name.size()),
+            text, static_cast<int>(MaxDeviceNameBytes));
+
+        // 한 줄 표시를 깨뜨리는 제어 문자와 방향 전환 문자를 거부한다.
+        for (int i = 0; i < length; ++i)
+        {
+            const auto ch = text[i];
+            if (ch < 0x20 || (ch >= 0x7F && ch <= 0x9F) ||
+                (ch >= 0x2028 && ch <= 0x202E) || (ch >= 0x2066 && ch <= 0x2069))
+            {
+                return false;
+            }
+        }
+
+        return length > 0;
+    }
+
+    bool WriteStreamReady(
+        std::span<std::byte> destination,
+        std::uint64_t epoch, 
+        std::string_view deviceName) noexcept
+    {
+        // 길이는 종단 문자를 제외한 UTF-8 바이트 수다.
+        if (epoch == InvalidEpoch || !IsValidDeviceName(deviceName) ||
+            destination.size() != StreamReadyHeaderBytes + deviceName.size() ||
+            !WriteUnsigned(destination, epoch) ||
+            !WriteUnsigned(destination, static_cast<std::uint16_t>(deviceName.size())))
+        {
+            return false;
+        }
+
+        if (!deviceName.empty())
+        {
+            std::memcpy(destination.data(), deviceName.data(), deviceName.size());
+        }
+
+        return true;
+    }
+
+    bool ReadStreamReady(
+        std::span<const std::byte> source,
+        std::uint64_t& epoch,
+        std::string_view& deviceName) noexcept
+    {
+        // 전체 패킷이 유효할 때만 호출자의 출력값을 변경한다.
+        std::uint64_t result = InvalidEpoch;
+        std::uint16_t length = 0;
+
+        if (!ReadUnsigned(source, result) || result == InvalidEpoch ||
+            !ReadUnsigned(source, length) || source.size() != length)
+        {
+            return false;
+        }
+
+        const std::string_view name(reinterpret_cast<const char*>(source.data()), length);
+        if (!IsValidDeviceName(name))
+        {
+            return false;
+        }
+
+        epoch = result;
+        deviceName = name;
 
         return true;
     }
