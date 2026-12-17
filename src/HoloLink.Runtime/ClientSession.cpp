@@ -3,7 +3,8 @@
 #include <d3d11_1.h> // for ID3D11Device1
 
 #include <algorithm> // for std::min
-#include <chrono> // for std::chrono::milliseconds, std::chrono::seconds
+#include <chrono> // for std::chrono::steady_clock, std::chrono::duration, std::chrono::microseconds, std::chrono::milliseconds, std::chrono::seconds
+#include <optional> // for std::optional, std::nullopt
 #include <array>     // for std::array
 #include <mutex>     // for std::lock_guard, std::mutex, std::unique_lock
 #include <cstdint>   // for std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
@@ -175,6 +176,7 @@ namespace HoloLink
 
             options.serverAddress = serverAddress;
             options.port = port;
+            options.network.heartbeatInterval = std::chrono::seconds(1);
 
             options.network.maxRecvPacketSize = Protocol::MaxWirePacketBytes;
             options.network.maxSendPacketSize = Protocol::MaxWirePacketBytes;
@@ -270,6 +272,54 @@ namespace HoloLink
         return state;
     }
 
+    std::optional<ClientSession::Statistics> ClientSession::GetStatistics() noexcept
+    {
+        Statistics result{};
+        {
+            std::lock_guard<std::mutex> lock(m_controlMutex);
+
+            if (m_state.load() != HoloLinkConnectionState::Connected ||
+                m_statistics.snapshot.stream.epoch == Protocol::InvalidEpoch)
+            {
+                return std::nullopt;
+            }
+
+            // 연결 직후나 연속 조회 시 짧은 구간으로 계산한 값이 튀지 않게 한다.
+            auto& window = m_statistics;
+            const auto now = std::chrono::steady_clock::now();
+            const auto elapsed = now - window.startedAt;
+
+            if (elapsed >= std::chrono::milliseconds(500))
+            {
+                const double seconds = std::chrono::duration<double>(elapsed).count();
+                const auto presented = m_viewer.GetPresentedFrameCount();
+
+                window.snapshot.presentedFps = static_cast<double>(presented - window.presentedAtStart) / seconds;
+                window.snapshot.receivedMbps = static_cast<double>(window.receivedBytes) * 8.0 / 1'000'000.0 / seconds;
+                window.snapshot.hasRates = true;
+                window.startedAt = now;
+                window.presentedAtStart = presented;
+                window.receivedBytes = 0;
+            }
+
+            result = window.snapshot;
+        }
+
+        // 엔진의 세션 락과 제어 락을 중첩하지 않는다. 첫 응답 전에는 RTT만 비어 있다.
+        std::chrono::microseconds elapsed{};
+        if (m_client.TryGetRoundTripTime(elapsed))
+        {
+            result.roundTripTime = elapsed;
+        }
+
+        if (m_state.load() != HoloLinkConnectionState::Connected)
+        {
+            return std::nullopt;
+        }
+
+        return result;
+    }
+
     void ClientSession::FinishConnection()
     {
         // 종료 알림보다 재연결이 먼저 와도 이전 연결의 마지막 화면을 한 번만 지운다.
@@ -293,7 +343,7 @@ namespace HoloLink
 
     void ClientSession::RunConnection(IOCPNetwork::ClientOptions options) noexcept
     {
-        // 연결별 콜백이 참조하는 run을 종료 처리까지 유지한다.
+        // 디코더와 ImageView 콜백이 참조하는 run을 종료 처리까지 유지한다.
         try
         {
             ConnectionRun run(*this);
@@ -369,7 +419,7 @@ namespace HoloLink
         // 첫 스트림 정보가 오지 않는 연결도 무기한 유지하지 않는다.
         m_idrWait = {};
         m_idrWait.deadline = IdrWait::Clock::now() + StreamInfoTimeout;
-        const auto started = run.client.Start(options, CreateCallbacks());
+        const auto started = m_client.Start(options, CreateCallbacks());
 
         return started ? S_OK : ToStartHResult(started);
     }
@@ -482,7 +532,7 @@ namespace HoloLink
                         : now + RetryInterval;
 
                     lock.unlock();
-                    if (IsReceiving() && !run.client.RequestKeyFrame(epoch))
+                    if (IsReceiving() && !m_client.RequestKeyFrame(epoch))
                     {
                         RequestStop(HRESULT_FROM_WIN32(ERROR_CONNECTION_ABORTED));
                     }
@@ -667,7 +717,7 @@ namespace HoloLink
         m_control.store(ControlRequest::Stop);
         m_control.notify_all();
 
-        const auto result = run.client.Stop();
+        const auto result = m_client.Stop();
 
         if (result == IOCPNetwork::StopResult::InvalidCallContext)
         {
@@ -717,6 +767,12 @@ namespace HoloLink
         }
 
         std::lock_guard<std::mutex> lock(m_controlMutex);
+        // ImageView는 연결 간에 재사용하므로 현재 누적값부터 새 구간을 시작한다.
+        m_statistics = {};
+        m_statistics.snapshot.stream = info;
+        m_statistics.startedAt = std::chrono::steady_clock::now();
+        m_statistics.presentedAtStart = m_viewer.GetPresentedFrameCount();
+
         BeginIdrWait(info.epoch, true);
 
         return true;
@@ -738,6 +794,9 @@ namespace HoloLink
         }
 
         std::unique_lock<std::mutex> lock(m_controlMutex);
+
+        // IDR 대기나 디코더 큐 포화로 버리더라도 이미 수신한 영상 본문이다.
+        m_statistics.receivedBytes += frame.data.size();
 
         // 누락 직후 프레임 자체가 IDR이면 별도 요청 없이 그 자리에서 재동기화한다.
         if (!frame.isIdr)
@@ -1195,6 +1254,11 @@ namespace HoloLink
 
     void ClientSession::CompleteConnection() noexcept
     {
+        {
+            std::lock_guard<std::mutex> lock(m_controlMutex);
+            m_statistics = {};
+        }
+
         // 네트워크와 렌더링 오류를 함께 확인하고 최종 연결 상태를 결정한다.
         const HRESULT connectionResult = m_connectionResult.load();
         const HRESULT renderResult = m_renderResult.load();

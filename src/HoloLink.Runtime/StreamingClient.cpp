@@ -5,6 +5,7 @@
 #include "IOCPNetwork/IOCPNetwork/ServiceCallbacks.h"
 
 #include <array>     // for std::array
+#include <chrono>    // for std::chrono::microseconds
 #include <cstddef>   // for std::byte
 #include <cstdint>   // for std::uint64_t
 #include <exception> // for std::terminate
@@ -215,6 +216,11 @@ namespace HoloLink
     {
         // 수신 콜백이 없는 정지 화면에서도 제어 스레드가 직접 요청할 수 있다.
         return SendStreamControl(Protocol::RequestKeyFrameId, epoch);
+    }
+
+    bool StreamingClient::TryGetRoundTripTime(std::chrono::microseconds& elapsed) const noexcept
+    {
+        return m_client.TryGetRoundTripTime(m_connectionId, elapsed);
     }
 
     bool StreamingClient::SendStreamControl(IOCPNetwork::PacketId id, std::uint64_t epoch) noexcept

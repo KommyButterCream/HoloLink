@@ -8,7 +8,8 @@
 #include "D3D11ImageView/D3D11ImageView/ImageView.h"
 #include "NVCodec/NvDecode/D3D11NvDecoder.h"
 
-#include <chrono> // for std::chrono::steady_clock
+#include <chrono> // for std::chrono::steady_clock, std::chrono::microseconds
+#include <optional> // for std::optional
 #include <condition_variable> // for std::condition_variable
 #include <array>    // for std::array
 #include <mutex>    // for std::mutex
@@ -68,6 +69,22 @@ namespace HoloLink
 
         [[nodiscard]] HoloLinkConnectionState ProcessConnectionEvent();
 
+        // =====================================================================
+        // 수신 통계
+        // =====================================================================
+
+        struct Statistics
+        {
+            Protocol::StreamInfo stream{};
+            double presentedFps = 0.0;
+            double receivedMbps = 0.0;
+            bool hasRates = false;
+            std::optional<std::chrono::microseconds> roundTripTime;
+        };
+
+        // UI 스레드에서 조회한다. 연결 전후에는 통계가 없고 첫 구간은 측정 중일 수 있다.
+        [[nodiscard]] std::optional<Statistics> GetStatistics() noexcept;
+
     private:
         // =====================================================================
         // 연결 실행 리소스
@@ -118,9 +135,14 @@ namespace HoloLink
 
             // ImageView에 제출한 프레임 사용권
             std::array<PendingFrame, OutputSlotCount> pending{};
+        };
 
-            // 역순 소멸 중에도 콜백이 참조하는 위 멤버들은 유지한다.
-            StreamingClient client;
+        struct StatisticsWindow
+        {
+            Statistics snapshot{};
+            std::chrono::steady_clock::time_point startedAt{};
+            std::uint64_t presentedAtStart = 0;
+            std::uint64_t receivedBytes = 0;
         };
 
         // =====================================================================
@@ -238,6 +260,10 @@ namespace HoloLink
         std::condition_variable m_controlChanged;
         IdrWait m_idrWait;
         std::atomic<ControlRequest> m_control = ControlRequest::Stop;
+
+        // UI 조회와 제어 스레드의 Stop이 겹쳐도 네트워크 객체는 세션과 함께 유지한다.
+        StreamingClient m_client;
+        StatisticsWindow m_statistics; // m_controlMutex로 보호한다.
 
         // =====================================================================
         // 영상 출력
