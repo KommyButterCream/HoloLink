@@ -2,6 +2,7 @@
 
 #include "HoloLinkRuntimeApi.h"
 #include "StreamingServer.h"
+#include "ServerActivityQueue.h"
 
 #include "D3D11Engine/Core/D3D11RenderEngine.h"
 #include "D3D11DuplicateEngine/D3D11DuplicateEngine/D3D11DuplicateEngine.h"
@@ -14,6 +15,7 @@
 #include <cstdint>  // for std::int32_t, std::uint32_t, std::uint64_t
 #include <memory>   // for std::unique_ptr
 #include <mutex>    // for std::mutex
+#include <span>    // for std::span
 #include <thread>   // for std::jthread
 #include <vector>   // for std::vector
 
@@ -52,6 +54,12 @@ namespace HoloLink
             return m_renderResult.load();
         }
         [[nodiscard]] std::uint32_t GetClientCount() const;
+        [[nodiscard]] std::uint32_t DrainActivities(
+            std::span<HoloLinkServerActivity> items, std::uint32_t& dropped)
+        {
+            return m_activities.Drain(items, dropped);
+        }
+
         [[nodiscard]] bool DisconnectDevice(std::uint64_t epoch, IOCPNetwork::ConnectionId id);
         [[nodiscard]] HRESULT GetConnectedDevices(
             HoloLinkConnectedDevice* devices, std::uint32_t capacity, std::uint32_t& count) const;
@@ -218,10 +226,10 @@ namespace HoloLink
         const DWORD m_uiThreadId = GetCurrentThreadId();
         D3D11ImageView::ImageView m_viewer;
 
+        const HANDLE m_changed;
+        ServerActivityQueue m_activities{ m_changed };
         std::unique_ptr<CaptureRun> m_run;
 
-        // C# 이 처리해야 할 일이 생기면 SetEvent() 호출
-        const HANDLE m_changed;
         std::atomic<WorkerPhase> m_phase = WorkerPhase::Finished;
         // 정지 및 IDR 요청이 발생하면 대기 중인 제어 스레드를 깨운다.
         std::mutex m_controlMutex;

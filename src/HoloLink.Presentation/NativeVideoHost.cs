@@ -74,6 +74,7 @@ public sealed class NativeVideoHost : HwndHost
 
     public uint ClientCount { get; private set; }
     public event EventHandler? CaptureStateChanged;
+    public event Action<IReadOnlyList<ServerActivity>, uint>? ActivitiesReceived;
 
     public void StartCapture(uint outputIndex = 0, uint targetFps = 60)
     {
@@ -153,6 +154,23 @@ public sealed class NativeVideoHost : HwndHost
             {
                 _stopCompletion?.TrySetResult();
                 _stopCompletion = null;
+            }
+
+            // 연결 수가 이전과 같아도 접속과 종료 기록은 남아 있을 수 있다.
+            if (ActivitiesReceived is { } receive)
+            {
+                try
+                {
+                    var entries = _server.DrainActivities(out uint dropped);
+                    if (entries.Length != 0 || dropped != 0)
+                    {
+                        receive(entries, dropped);
+                    }
+                }
+                catch (COMException error)
+                {
+                    System.Diagnostics.Trace.TraceWarning("활동 기록 조회 실패 (0x{0:X8})", error.HResult);
+                }
             }
 
             SetCaptureState(state, clientCount);

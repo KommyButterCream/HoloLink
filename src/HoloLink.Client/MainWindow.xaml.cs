@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using HoloLink.Client.ViewModels;
 using HoloLink.Managed;
 using HoloLink.Presentation;
+using HoloLink.Presentation.Controls;
 using HoloLink.Presentation.Interop;
 
 namespace HoloLink.Client;
@@ -35,6 +36,15 @@ public partial class MainWindow : Window
         Loaded += OnLoaded;
         Activated += (_, _) => ExitPopup.IsOpen = _fullScreen.IsActive;
         Deactivated += (_, _) => ExitPopup.IsOpen = false;
+    }
+
+    private void OnShowHistory(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
+    {
+        if (!_isClosing)
+        {
+            var dialog = new ActivityWindow(_viewModel.History) { Owner = this };
+            dialog.ShowDialog();
+        }
     }
 
     private void OnShowDetails(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
@@ -285,7 +295,8 @@ public partial class MainWindow : Window
         var state = _videoHost.ProcessConnectionEvent();
         int result = state == ClientConnectionState.Faulted ? _videoHost.GetLastResult() : 0;
 
-        _viewModel.UpdateConnectionState(state, result);
+        int renderResult = state == ClientConnectionState.Faulted ? _videoHost.GetRenderResult() : 0;
+        _viewModel.UpdateConnectionState(state, result, renderResult);
         if (!_viewModel.CanViewVideo)
         {
             SetFullScreen(false);
@@ -293,7 +304,6 @@ public partial class MainWindow : Window
 
         if (state == ClientConnectionState.Faulted)
         {
-            int renderResult = _videoHost.GetRenderResult();
             if (renderResult < 0)
             {
                 _videoHost.Visibility = Visibility.Hidden;

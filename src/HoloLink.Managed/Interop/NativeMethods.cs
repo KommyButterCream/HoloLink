@@ -69,6 +69,11 @@ internal static partial class NativeMethods
     internal static unsafe partial int ServerGetConnectedDevices(
         nint server, NativeConnectedDevice* devices, uint capacity, out uint count);
 
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerDrainActivities")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static unsafe partial int ServerDrainActivities(
+        nint server, NativeServerActivity* items, uint capacity, out uint count, out uint dropped);
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerDisconnectDevice")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerDisconnectDevice(nint server, ulong epoch, uint index, ulong generation);

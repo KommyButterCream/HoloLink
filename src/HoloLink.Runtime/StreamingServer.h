@@ -1,6 +1,7 @@
 #pragma once
 
 #include "StreamProtocol.h"
+#include "ServerActivityQueue.h"
 
 #include "IOCPNetwork/IOCPNetwork/ConnectionId.h"
 #include "IOCPNetwork/IOCPNetwork/IOCPServer.h"
@@ -61,9 +62,11 @@ namespace HoloLink
         [[nodiscard]] std::chrono::steady_clock::time_point CheckSendBacklog();
         [[nodiscard]] bool ConsumeKeyFrameRequest() noexcept;
         void SetKeyFrameRequestCallback(std::function<void()> callback);
+        void SetActivityQueue(ServerActivityQueue& queue) noexcept { m_activities = &queue; }
         void SetClientCountChangedCallback(std::function<void()> callback);
         [[nodiscard]] std::size_t GetClientCount() const;
-        bool DisconnectClient(IOCPNetwork::ConnectionId id, std::uint64_t expectedEpoch = Protocol::InvalidEpoch);
+        bool DisconnectClient(IOCPNetwork::ConnectionId id, HoloLinkActivityKind reason,
+            std::uint64_t expectedEpoch = Protocol::InvalidEpoch);
         [[nodiscard]] std::size_t CopyConnectedDevices(std::span<HoloLinkConnectedDevice> devices) const;
 
     private:
@@ -97,6 +100,7 @@ namespace HoloLink
         // 연결 및 패킷 수신 콜백
         // =====================================================================
 
+        void RecordActivity(const Client& client, HoloLinkActivityKind kind) const noexcept;
         void OnConnected(IOCPNetwork::ClientSession& session);
         void OnDisconnected(IOCPNetwork::ClientSession& session, IOCPNetwork::DisconnectInfo info);
         void OnStreamControl(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet, bool ready);
@@ -132,6 +136,7 @@ namespace HoloLink
         // 실행 중에는 변경하지 않는 Runtime 알림 콜백
         std::function<void()> m_keyFrameRequestCallback;
         std::function<void()> m_clientCountChangedCallback;
+        ServerActivityQueue* m_activities = nullptr; // 시작 전에 설정하며 상위 세션이 소유한다.
 
         // =====================================================================
         // 브로드캐스트 작업 공간 / 네트워크 엔진

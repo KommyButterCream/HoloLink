@@ -159,6 +159,7 @@
     <ClInclude Include="StreamingClient.h" />
     <ClInclude Include="StreamProtocol.h" />
     <ClInclude Include="StreamingServer.h" />
+    <ClInclude Include="ServerActivityQueue.h" />
     <ClCompile Include="StreamingClient.cpp" />
     <ClCompile Include="StreamingServer.cpp" />
     <ClCompile Include="StreamProtocol.cpp" />

@@ -21,5 +21,6 @@
     <SolidColorBrush x:Key="NeutralButtonBrush" Color="#D9DBE2"/>
     <SolidColorBrush x:Key="SuccessBrush" Color="#228467"/>
     <SolidColorBrush x:Key="SuccessBackgroundBrush" Color="#E7F4EF"/>
+    <SolidColorBrush x:Key="WarningBrush" Color="#935900"/>
     <SolidColorBrush x:Key="ErrorBrush" Color="#A73E4B"/>
 </ResourceDictionary>

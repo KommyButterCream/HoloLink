@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using HoloLink.Managed;
+using HoloLink.Presentation.Activities;
 using HoloLink.Presentation.Mvvm;
 
 namespace HoloLink.Client.ViewModels;
@@ -22,6 +23,8 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     private ClientStatistics? _statistics;
     private bool _isReady;
     private bool _isClosing;
+
+    public ActivityHistory History { get; } = new();
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -48,6 +51,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     public bool HasActiveConnection => ConnectionState is ClientConnectionState.Connecting
         or ClientConnectionState.Connected or ClientConnectionState.Disconnecting;
 
+    private bool _recordStreamStart;
     private readonly Stopwatch _connectedTime = new();
 
     public string DurationText => !_connectedTime.IsRunning ? "—" :
@@ -65,6 +69,12 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         var next = CanViewVideo ? statistics : null;
         var previous = _statistics;
         _statistics = next;
+        if (_recordStreamStart && next.HasValue)
+        {
+            _recordStreamStart = false;
+            History.Add(ActivitySeverity.Success, "원격 화면 수신을 시작했습니다.",
+                $"{ResolutionText} · {TargetFpsText} · {VideoFormat}");
+        }
         OnPropertyChanged(nameof(DurationText));
         if (previous?.TargetFps != next?.TargetFps)
         {
@@ -153,7 +163,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         NotifyAvailabilityChanged();
     }
 
-    public void UpdateConnectionState(ClientConnectionState state, int result)
+    public void UpdateConnectionState(ClientConnectionState state, int result, int renderResult = 0)
     {
         const int connectionAborted = unchecked((int)0x800704D4);
         const int connectionReset = unchecked((int)0x80072746);
@@ -171,14 +181,42 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
             return;
         }
 
+        // 종료 이벤트가 연이어 들어와도 연결당 한 번만 기록한다.
+        var previous = ConnectionState;
         ConnectionState = state;
-        if (state == ClientConnectionState.Connected)
+        _recordStreamStart = state == ClientConnectionState.Connected;
+        switch (state)
         {
-            _connectedTime.Restart();
-        }
-        else
-        {
-            _connectedTime.Reset();
+            case ClientConnectionState.Connecting:
+                History.Add(ActivitySeverity.Information, "서버에 연결을 시도했습니다.", ServerEndpoint);
+                break;
+            case ClientConnectionState.Connected:
+                _connectedTime.Restart();
+                break;
+            case ClientConnectionState.Idle:
+                if (previous != ClientConnectionState.Faulted)
+                {
+                    History.Add(ActivitySeverity.Information,
+                        _connectedTime.IsRunning ? "서버 연결을 해제했습니다." : "연결 시도를 취소했습니다.",
+                        _connectedTime.IsRunning ? $"{ServerEndpoint} · 연결 시간 {DurationText}" : ServerEndpoint);
+                }
+                _connectedTime.Reset();
+                break;
+            case ClientConnectionState.Faulted:
+                var message = result switch
+                {
+                    _ when renderResult < 0 => "원격 화면 출력 중 오류가 발생했습니다.",
+                    unchecked((int)0x8007274D) => "서버에서 연결을 거부했습니다.",
+                    unchecked((int)0x800705B4) or unchecked((int)0x8007274C) => "서버 응답 시간이 초과되었습니다.",
+                    connectionAborted or connectionReset => "서버와의 연결이 끊어졌습니다.",
+                    _ when previous == ClientConnectionState.Connecting => "서버에 연결하지 못했습니다.",
+                    _ => "연결 또는 영상 처리 중 오류가 발생했습니다."
+                };
+                History.Add(renderResult >= 0 && result is connectionAborted or connectionReset
+                    ? ActivitySeverity.Warning : ActivitySeverity.Error, message,
+                    $"{ServerEndpoint} · HRESULT 0x{(renderResult < 0 ? renderResult : result):X8}");
+                _connectedTime.Reset();
+                break;
         }
 
         OnPropertyChanged(nameof(DurationText));
@@ -200,6 +238,7 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     public void ReportError(Exception error)
     {
         ErrorMessage = error.Message;
+        History.Add(ActivitySeverity.Error, error.Message);
     }
 
     private bool CanToggleConnection()

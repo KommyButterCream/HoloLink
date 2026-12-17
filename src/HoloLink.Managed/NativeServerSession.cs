@@ -247,6 +247,26 @@ public sealed class NativeServerSession : IDisposable
         return items;
     }
 
+    public unsafe ServerActivity[] DrainActivities(out uint dropped)
+    {
+        VerifyAccessAndLifetime();
+        const int capacity = 64;
+        NativeServerActivity* buffer = stackalloc NativeServerActivity[capacity];
+        int result = NativeMethods.ServerDrainActivities(_handle, buffer, capacity, out uint count, out dropped);
+        ThrowIfFailed(result, "활동 기록 조회");
+        if (count == 0)
+        {
+            return [];
+        }
+
+        var entries = new ServerActivity[count];
+        for (int i = 0; i < entries.Length; ++i)
+        {
+            entries[i] = buffer[i].ToManaged();
+        }
+        return entries;
+    }
+
     public bool DisconnectDevice(DeviceConnectionId id)
     {
         VerifyAccessAndLifetime();

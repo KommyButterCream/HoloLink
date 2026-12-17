@@ -30,7 +30,8 @@
                                     <TextBlock x:Name="Details" Margin="12,0,0,0" Text="연결된 기기"/>
                                 </StackPanel>
                             </Button>
-                            <Button DockPanel.Dock="Top" Style="{DynamicResource NavigationButtonStyle}" IsEnabled="False">
+                            <Button DockPanel.Dock="Top" Style="{DynamicResource NavigationButtonStyle}"
+                                    Command="{x:Static controls:Workspace.ShowHistory}">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{DynamicResource IconStyle}" Data="{DynamicResource ActivityIcon}"/>
                                     <TextBlock Margin="12,0,0,0" Text="활동 기록"/>

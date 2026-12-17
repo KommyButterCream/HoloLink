@@ -28,6 +28,30 @@ namespace HoloLink
 using HoloLinkServerHandle = HoloLink::ServerSession*;
 using HoloLinkClientHandle = HoloLink::ClientSession*;
 
+enum class HoloLinkActivityKind : std::uint32_t
+{
+    Connected = 1,
+    Disconnected,
+    Removed,
+    ReadyTimeout,
+    HeartbeatTimeout,
+    Backlog,
+    ProtocolError,
+    NetworkError,
+    PreparationEnded,
+    SendFailed
+};
+
+// 이름과 주소는 연결이 사라진 뒤에도 읽을 수 있도록 값으로 보관한다.
+struct HoloLinkServerActivity
+{
+    std::uint64_t unixMilliseconds = 0;
+    HoloLinkActivityKind kind{};
+    std::uint8_t address[4]{};
+    std::uint16_t port = 0;
+    char deviceName[65]{};
+};
+
 // 연결 식별자는 공유 세션 내에서만 유효하다. 포트 0은 주소 미확인을 뜻한다.
 struct HoloLinkConnectedDevice
 {
@@ -196,6 +220,12 @@ extern "C"
 			HoloLinkConnectedDevice* devices,
 			std::uint32_t capacity,
 			std::uint32_t* count) noexcept;
+
+	// 오래된 순서로 최대 capacity건을 꺼내며 dropped는 직전 조회 이후 유실된 건수다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ServerDrainActivities(
+			HoloLinkServerHandle server, HoloLinkServerActivity* items,
+			std::uint32_t capacity, std::uint32_t* count, std::uint32_t* dropped) noexcept;
 
 	// 목록을 조회한 이후 연결이 바뀌었다면 S_FALSE를 반환한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl

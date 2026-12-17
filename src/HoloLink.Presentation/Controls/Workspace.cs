@@ -9,6 +9,7 @@ namespace HoloLink.Presentation.Controls;
 /// </summary>
 public sealed class Workspace : ContentControl
 {
+    public static readonly RoutedCommand ShowHistory = new(nameof(ShowHistory), typeof(Workspace));
     public static readonly RoutedCommand ShowDetails = new(nameof(ShowDetails), typeof(Workspace));
 
     public static readonly DependencyProperty RoleProperty =

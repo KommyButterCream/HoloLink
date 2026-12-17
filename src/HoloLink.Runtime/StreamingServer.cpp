@@ -6,7 +6,7 @@
 #include "IOCPNetwork/IOCPNetwork/ServiceCallbacks.h"
 
 #include <algorithm> // for std::ranges::copy, std::min, std::ranges::find, std::ranges::count_if
-#include <chrono>    // for std::chrono::steady_clock, std::chrono::milliseconds, std::chrono::microseconds, std::chrono::duration_cast
+#include <chrono>    // for std::chrono::system_clock, std::chrono::steady_clock, std::chrono::milliseconds, std::chrono::microseconds, std::chrono::duration_cast
 #include <cstddef>   // for std::size_t
 #include <cstdint>   // for std::uint8_t, std::uint32_t, std::uint64_t
 #include <initializer_list> // for std::initializer_list
@@ -192,7 +192,7 @@ namespace HoloLink
 
                 if (result != IOCPNetwork::SendResult::Queued)
                 {
-                    DisconnectClient(id);
+                    DisconnectClient(id, HoloLinkActivityKind::SendFailed);
 
                     continue;
                 }
@@ -257,7 +257,7 @@ namespace HoloLink
                 }
             }
 
-            DisconnectClient(expired);
+            DisconnectClient(expired, HoloLinkActivityKind::ReadyTimeout);
         }
     }
 
@@ -346,7 +346,7 @@ namespace HoloLink
             // 여기까지 도달했다는 것은 적체 감시가 시작되고
             // 송신 대기량이 512KiB 초과, 2.1s 유예 시간 초과된 경우이므로
             // 연결 종료
-            DisconnectClient(id);
+            DisconnectClient(id, HoloLinkActivityKind::Backlog);
         }
 
         // 다음 타이밍에 검사할 대상이 있다면 다음 검사 시각 반환
@@ -434,6 +434,25 @@ namespace HoloLink
         return count;
     }
 
+    void StreamingServer::RecordActivity(const Client& client, HoloLinkActivityKind kind) const noexcept
+    {
+        // 호출자는 연결 잠금을 소유한다. UI 호출 없이 고정 크기 데이터만 큐에 복사한다.
+        if (!m_activities)
+        {
+            return;
+        }
+
+        HoloLinkServerActivity item{};
+        static_assert(sizeof(item.deviceName) == Protocol::MaxDeviceNameBytes + 1);
+        item.unixMilliseconds = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::system_clock::now().time_since_epoch()).count());
+        item.kind = kind;
+        item.port = client.endpoint.port;
+        std::ranges::copy(client.endpoint.address, item.address);
+        std::ranges::copy(client.deviceName, item.deviceName);
+        m_activities->Push(item);
+    }
+
     void StreamingServer::OnConnected(IOCPNetwork::ClientSession& session)
     {
         // 연결 중 바뀌지 않는 상대 주소는 최초 한 번만 조회한다.
@@ -462,11 +481,11 @@ namespace HoloLink
 
         if (!SendStreamInfo(id))
         {
-            DisconnectClient(id);
+            DisconnectClient(id, HoloLinkActivityKind::SendFailed);
         }
     }
 
-    void StreamingServer::OnDisconnected(IOCPNetwork::ClientSession& session, IOCPNetwork::DisconnectInfo)
+    void StreamingServer::OnDisconnected(IOCPNetwork::ClientSession& session, IOCPNetwork::DisconnectInfo info)
     {
         // 연결 슬롯이 재사용되어도 종료된 세대의 항목만 제거한다.
         const auto id = session.GetConnectionId();
@@ -482,6 +501,31 @@ namespace HoloLink
             }
 
             countChanged = found->state != ClientState::Closing;
+
+            // 직접 종료를 요청한 경우에는 Closing 전환 시점에 이미 사유를 기록했다.
+            if (countChanged)
+            {
+                using Reason = IOCPNetwork::DisconnectReason;
+                auto kind = found->state == ClientState::AwaitingReady
+                    ? HoloLinkActivityKind::PreparationEnded : HoloLinkActivityKind::Disconnected;
+                switch (info.reason)
+                {
+                case Reason::HeartbeatTimeout:
+                    kind = HoloLinkActivityKind::HeartbeatTimeout;
+                    break;
+                case Reason::ProtocolError:
+                    kind = HoloLinkActivityKind::ProtocolError;
+                    break;
+                case Reason::TransportError:
+                case Reason::ReceiveTimeout:
+                case Reason::BackpressureTimeout:
+                    kind = HoloLinkActivityKind::NetworkError;
+                    break;
+                default:
+                    break;
+                }
+                RecordActivity(*found, kind);
+            }
 
             m_clients.erase(found);
         }
@@ -510,7 +554,7 @@ namespace HoloLink
 
         if (!valid || epoch != m_streamInfo.epoch)
         {
-            DisconnectClient(id);
+            DisconnectClient(id, HoloLinkActivityKind::ProtocolError);
 
             return;
         }
@@ -530,6 +574,7 @@ namespace HoloLink
                     // 패킷 반납 전에 최초 준비 응답의 이름을 연결별 버퍼에 복사한다.
                     std::ranges::copy(deviceName, found->deviceName.begin());
                     found->state = ClientState::AwaitingIdr;
+                    RecordActivity(*found, HoloLinkActivityKind::Connected);
                     accepted = true;
                 }
                 else if (!ready && found->state != ClientState::AwaitingReady)
@@ -544,7 +589,7 @@ namespace HoloLink
         {
             // 최초 접속된 클라이언트도 아니고 Request IDR 도 아니면
             // 잘못 보낸 패킷이므로 연결을 해제한다.
-            DisconnectClient(id);
+            DisconnectClient(id, HoloLinkActivityKind::ProtocolError);
 
             return;
         }
@@ -685,7 +730,8 @@ namespace HoloLink
         }
     }
 
-    bool StreamingServer::DisconnectClient(IOCPNetwork::ConnectionId id, std::uint64_t expectedEpoch)
+    bool StreamingServer::DisconnectClient(
+        IOCPNetwork::ConnectionId id, HoloLinkActivityKind reason, std::uint64_t expectedEpoch)
     {
         // 연결 해제 콜백을 기다리는 동안 추가 송신 대상에서 제외한다.
         {
@@ -700,6 +746,7 @@ namespace HoloLink
                 return false;
             }
 
+            RecordActivity(*found, reason);
             found->state = ClientState::Closing;
         }
 

@@ -98,7 +98,7 @@ namespace HoloLink
 
     bool ServerSession::DisconnectDevice(std::uint64_t epoch, IOCPNetwork::ConnectionId id)
     {
-        return m_run && m_run->server.DisconnectClient(id, epoch);
+        return m_run && m_run->server.DisconnectClient(id, HoloLinkActivityKind::Removed, epoch);
     }
 
     HRESULT ServerSession::GetConnectedDevices(
@@ -407,6 +407,7 @@ namespace HoloLink
         // 시작 실패와 정상 정지 모두 같은 순서로 자원을 정리한다.
         try
         {
+            run.server.SetActivityQueue(m_activities);
             run.server.SetKeyFrameRequestCallback([this]() noexcept
             {
                 NotifyControlThread();

@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Interop;
 using HoloLink.Managed;
 using HoloLink.Presentation;
+using HoloLink.Presentation.Controls;
 using HoloLink.Server.Models;
 using HoloLink.Server.ViewModels;
 
@@ -69,6 +70,15 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnShowHistory(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
+    {
+        if (!_isClosing)
+        {
+            var dialog = new ActivityWindow(_viewModel.History) { Owner = this };
+            dialog.ShowDialog();
+        }
+    }
+
     private void OnShowDetails(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
     {
         if (!_isClosing && _videoHost is not null)
@@ -94,6 +104,7 @@ public partial class MainWindow : Window
         _videoHost = host;
         host.Loaded += OnVideoHostLoaded;
         host.CaptureStateChanged += OnCaptureStateChanged;
+        host.ActivitiesReceived += _viewModel.RecordActivities;
 
         try
         {
@@ -160,11 +171,11 @@ public partial class MainWindow : Window
         }
 
         var previous = _viewModel.CaptureState;
-        _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult(), _videoHost.ClientCount);
+        int renderResult = _videoHost.CaptureState == ServerCaptureState.Faulted ? _videoHost.GetRenderResult() : 0;
+        _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult(), _videoHost.ClientCount, renderResult);
 
         if (_videoHost.CaptureState == ServerCaptureState.Faulted)
         {
-            int renderResult = _videoHost.GetRenderResult();
             if (renderResult < 0)
             {
                 _videoHost.Visibility = Visibility.Hidden;
@@ -210,6 +221,7 @@ public partial class MainWindow : Window
         _videoHost.Dispose();
         _videoHost.Loaded -= OnVideoHostLoaded;
         _videoHost.CaptureStateChanged -= OnCaptureStateChanged;
+        _videoHost.ActivitiesReceived -= _viewModel.RecordActivities;
         VideoContainer.Child = null;
         _videoHost = null;
         _viewModel.SetReady(false);

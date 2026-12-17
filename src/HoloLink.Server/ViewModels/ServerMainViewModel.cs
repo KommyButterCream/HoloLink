@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using HoloLink.Managed;
+using HoloLink.Presentation.Activities;
 using HoloLink.Server.Models;
 using HoloLink.Presentation.Mvvm;
 
@@ -56,6 +57,8 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
             CanToggleCapture,
             ReportError);
     }
+
+    public ActivityHistory History { get; } = new();
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -328,7 +331,33 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
         RefreshState();
     }
 
-    public void UpdateCaptureState(ServerCaptureState state, int result, uint clientCount)
+    public void RecordActivities(IReadOnlyList<ServerActivity> entries, uint dropped)
+    {
+        if (dropped != 0)
+        {
+            History.Add(ActivitySeverity.Warning, $"기기 활동 기록 {dropped}건이 누락되었습니다.");
+        }
+
+        foreach (var item in entries)
+        {
+            var (severity, message) = item.Kind switch
+            {
+                ServerActivityKind.Connected => (ActivitySeverity.Success, "기기 연결 완료"),
+                ServerActivityKind.Disconnected => (ActivitySeverity.Information, "기기 연결 종료"),
+                ServerActivityKind.Removed => (ActivitySeverity.Information, "기기 연결을 해제했습니다."),
+                ServerActivityKind.ReadyTimeout => (ActivitySeverity.Warning, "연결 준비 시간이 초과되었습니다."),
+                ServerActivityKind.HeartbeatTimeout => (ActivitySeverity.Warning, "기기 응답 시간이 초과되었습니다."),
+                ServerActivityKind.Backlog => (ActivitySeverity.Warning, "송신 지연으로 연결을 종료했습니다."),
+                ServerActivityKind.ProtocolError => (ActivitySeverity.Warning, "통신 규약 오류로 연결을 종료했습니다."),
+                ServerActivityKind.PreparationEnded => (ActivitySeverity.Information, "준비 중에 연결이 종료되었습니다."),
+                ServerActivityKind.SendFailed => (ActivitySeverity.Warning, "데이터 전송에 실패했습니다."),
+                _ => (ActivitySeverity.Warning, "네트워크 연결이 중단되었습니다.")
+            };
+            History.Add(severity, message, $"{item.DeviceName}  {item.Endpoint}".TrimEnd(), item.Timestamp);
+        }
+    }
+
+    public void UpdateCaptureState(ServerCaptureState state, int result, uint clientCount, int renderResult = 0)
     {
         // 네이티브 세션에서 전달한 상태와 연결 수를 반영한다.
         ClientCount = state is ServerCaptureState.Idle
@@ -341,10 +370,31 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
             return;
         }
 
+        var previous = _captureState;
         _captureState = state;
+
+        if (state == ServerCaptureState.Running && _applied.Display is { } display)
+        {
+            History.Add(ActivitySeverity.Success, "화면 공유를 시작했습니다.",
+                $"{new DisplayOption(display).Caption} · {_applied.TargetFps} fps · {_applied.BitrateMbps} Mbps");
+        }
+        else if (state == ServerCaptureState.Idle && previous is ServerCaptureState.Stopping or ServerCaptureState.Running)
+        {
+            History.Add(ActivitySeverity.Information, "화면 공유를 중지했습니다.");
+        }
 
         if (state == ServerCaptureState.Faulted)
         {
+            var message = result switch
+            {
+                _ when renderResult < 0 => "화면 출력 장치에 오류가 발생했습니다.",
+                DxgiErrorAccessLost => "화면 캡처가 중단되었습니다.",
+                InvalidFrameSize => "지원하지 않는 화면 크기입니다.",
+                unchecked((int)0x80072740) => $"{_applied.Port} 포트가 이미 사용 중입니다.",
+                _ when previous == ServerCaptureState.Starting => "화면 공유를 시작하지 못했습니다.",
+                _ => "화면 공유가 중단되었습니다."
+            };
+            History.Add(ActivitySeverity.Error, message, $"HRESULT 0x{(renderResult < 0 ? renderResult : result):X8}");
             ErrorMessage = result switch
             {
                 DxgiErrorAccessLost => "화면 캡처가 중단되었습니다. 디스플레이 설정과 잠금 상태를 확인한 후 ‘다시 시작’을 눌러 주세요.",
@@ -366,6 +416,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     public void ReportError(Exception error)
     {
         ErrorMessage = error.Message;
+        History.Add(ActivitySeverity.Error, error.Message);
     }
 
     private bool CanToggleCapture()
