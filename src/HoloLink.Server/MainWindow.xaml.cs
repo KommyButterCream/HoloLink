@@ -69,6 +69,15 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnShowDetails(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
+    {
+        if (!_isClosing && _videoHost is not null)
+        {
+            var dialog = new DevicesWindow(_videoHost) { Owner = this };
+            dialog.ShowDialog();
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         if (DesignerProperties.GetIsInDesignMode(this))

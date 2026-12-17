@@ -6,6 +6,7 @@ namespace HoloLink.Managed.Interop;
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct NativeConnectedDevice
 {
+    public ulong Epoch;
     public ulong Generation;
     public ulong ConnectedMilliseconds;
     public ulong RoundTripMicroseconds;
@@ -24,7 +25,7 @@ internal unsafe struct NativeConnectedDevice
             var bytes = new ReadOnlySpan<byte>(name, 65);
             int length = bytes.IndexOf((byte)0);
             return new ConnectedDevice(
-                new DeviceConnectionId(Index, Generation),
+                new DeviceConnectionId(Epoch, Index, Generation),
                 Encoding.UTF8.GetString(bytes[..length]),
                 Port == 0 ? null : $"{Address[0]}.{Address[1]}.{Address[2]}.{Address[3]}",
                 Port, State, TimeSpan.FromMilliseconds((double)ConnectedMilliseconds),

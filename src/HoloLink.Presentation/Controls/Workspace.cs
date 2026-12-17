@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 
 namespace HoloLink.Presentation.Controls;
 
@@ -8,6 +9,8 @@ namespace HoloLink.Presentation.Controls;
 /// </summary>
 public sealed class Workspace : ContentControl
 {
+    public static readonly RoutedCommand ShowDetails = new(nameof(ShowDetails), typeof(Workspace));
+
     public static readonly DependencyProperty RoleProperty =
         DependencyProperty.Register(nameof(Role), typeof(VideoHostRole), typeof(Workspace));
 

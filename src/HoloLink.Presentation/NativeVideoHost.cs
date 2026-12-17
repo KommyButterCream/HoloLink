@@ -88,6 +88,12 @@ public sealed class NativeVideoHost : HwndHost
         return GetServer().GetConnectedDevices();
     }
 
+    public bool DisconnectDevice(DeviceConnectionId id)
+    {
+        VerifyAccess();
+        return GetServer().DisconnectDevice(id);
+    }
+
     public IReadOnlyList<ServerDisplay> GetDisplays()
     {
         VerifyAccess();

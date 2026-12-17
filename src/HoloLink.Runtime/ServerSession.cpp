@@ -96,6 +96,11 @@ namespace HoloLink
         return static_cast<std::uint32_t>(m_run->server.GetClientCount());
     }
 
+    bool ServerSession::DisconnectDevice(std::uint64_t epoch, IOCPNetwork::ConnectionId id)
+    {
+        return m_run && m_run->server.DisconnectClient(id, epoch);
+    }
+
     HRESULT ServerSession::GetConnectedDevices(
         HoloLinkConnectedDevice* devices, 
         std::uint32_t capacity, 

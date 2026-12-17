@@ -8,7 +8,7 @@ public enum DeviceStreamState : byte
 }
 
 // 동일한 인덱스가 재사용될 수 있으므로 세대 번호까지 함께 비교한다.
-public readonly record struct DeviceConnectionId(uint Index, ulong Generation);
+public readonly record struct DeviceConnectionId(ulong Epoch, uint Index, ulong Generation);
 
 public sealed record ConnectedDevice(
     DeviceConnectionId Id,

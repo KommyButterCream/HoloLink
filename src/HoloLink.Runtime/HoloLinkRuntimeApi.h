@@ -31,6 +31,7 @@ using HoloLinkClientHandle = HoloLink::ClientSession*;
 // 연결 식별자는 공유 세션 내에서만 유효하다. 포트 0은 주소 미확인을 뜻한다.
 struct HoloLinkConnectedDevice
 {
+    std::uint64_t epoch = 0;
     std::uint64_t generation = 0;
     std::uint64_t connectedMilliseconds = 0;
     std::uint64_t roundTripMicroseconds = 0;
@@ -195,6 +196,14 @@ extern "C"
 			HoloLinkConnectedDevice* devices,
 			std::uint32_t capacity,
 			std::uint32_t* count) noexcept;
+
+	// 목록을 조회한 이후 연결이 바뀌었다면 S_FALSE를 반환한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ServerDisconnectDevice(
+			HoloLinkServerHandle server,
+			std::uint64_t epoch,
+			std::uint32_t index,
+			std::uint64_t generation) noexcept;
 
 	// 신규 제출을 중단하고 비동기 정지를 요청한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl

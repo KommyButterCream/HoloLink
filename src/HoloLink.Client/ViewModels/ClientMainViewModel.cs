@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -47,6 +48,11 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
     public bool HasActiveConnection => ConnectionState is ClientConnectionState.Connecting
         or ClientConnectionState.Connected or ClientConnectionState.Disconnecting;
 
+    private readonly Stopwatch _connectedTime = new();
+
+    public string DurationText => !_connectedTime.IsRunning ? "—" :
+        $"{(long)_connectedTime.Elapsed.TotalHours:00}:{_connectedTime.Elapsed.Minutes:00}:{_connectedTime.Elapsed.Seconds:00}";
+    public string TargetFpsText => _statistics is { } stats ? $"{stats.TargetFps} fps" : "—";
     public string ResolutionText => _statistics is { } data ? $"{data.Width} × {data.Height}" : "—";
     public string VideoFormat => _statistics?.Codec == VideoCodec.H264 ? "H.264" : "—";
     public string PresentedFpsText => _statistics?.PresentedFps?.ToString("F1", CultureInfo.InvariantCulture) ?? "—";
@@ -59,6 +65,11 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         var next = CanViewVideo ? statistics : null;
         var previous = _statistics;
         _statistics = next;
+        OnPropertyChanged(nameof(DurationText));
+        if (previous?.TargetFps != next?.TargetFps)
+        {
+            OnPropertyChanged(nameof(TargetFpsText));
+        }
 
         if (previous?.Width != next?.Width || previous?.Height != next?.Height)
         {
@@ -161,6 +172,16 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         }
 
         ConnectionState = state;
+        if (state == ClientConnectionState.Connected)
+        {
+            _connectedTime.Restart();
+        }
+        else
+        {
+            _connectedTime.Reset();
+        }
+
+        OnPropertyChanged(nameof(DurationText));
         OnPropertyChanged(nameof(ConnectionState));
         OnPropertyChanged(nameof(HasActiveConnection));
         OnPropertyChanged(nameof(VideoTitle));

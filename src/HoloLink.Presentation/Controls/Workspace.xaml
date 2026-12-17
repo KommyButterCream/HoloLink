@@ -23,8 +23,8 @@
                                     <TextBlock x:Name="Home" Margin="12,0,0,0" Text="화면 공유"/>
                                 </StackPanel>
                             </RadioButton>
-                            <!-- 보조 창은 각각의 기능을 연결할 때 활성화한다. -->
-                            <Button DockPanel.Dock="Top" Style="{DynamicResource NavigationButtonStyle}" IsEnabled="False">
+                            <Button DockPanel.Dock="Top" Style="{DynamicResource NavigationButtonStyle}"
+                                    Command="{x:Static controls:Workspace.ShowDetails}">
                                 <StackPanel Orientation="Horizontal">
                                     <Path x:Name="DetailsIcon" Style="{DynamicResource IconStyle}" Data="{DynamicResource DevicesIcon}"/>
                                     <TextBlock x:Name="Details" Margin="12,0,0,0" Text="연결된 기기"/>

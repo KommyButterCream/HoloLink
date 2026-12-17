@@ -247,6 +247,14 @@ public sealed class NativeServerSession : IDisposable
         return items;
     }
 
+    public bool DisconnectDevice(DeviceConnectionId id)
+    {
+        VerifyAccessAndLifetime();
+        int result = NativeMethods.ServerDisconnectDevice(_handle, id.Epoch, id.Index, id.Generation);
+        ThrowIfFailed(result, "기기 연결 해제");
+        return result == 0;
+    }
+
     public uint GetClientCount()
     {
         VerifyAccessAndLifetime();

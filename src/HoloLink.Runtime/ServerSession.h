@@ -52,6 +52,7 @@ namespace HoloLink
             return m_renderResult.load();
         }
         [[nodiscard]] std::uint32_t GetClientCount() const;
+        [[nodiscard]] bool DisconnectDevice(std::uint64_t epoch, IOCPNetwork::ConnectionId id);
         [[nodiscard]] HRESULT GetConnectedDevices(
             HoloLinkConnectedDevice* devices, std::uint32_t capacity, std::uint32_t& count) const;
 

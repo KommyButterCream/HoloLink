@@ -12,7 +12,7 @@
 #include <chrono>  // for std::chrono::steady_clock, std::chrono::seconds
 #include <atomic>  // for std::atomic
 #include <cstddef> // for std::size_t
-#include <cstdint> // for std::uint8_t
+#include <cstdint> // for std::uint8_t, std::uint64_t
 #include <mutex>   // for std::mutex
 #include <span>    // for std::span
 #include <vector>  // for std::vector
@@ -63,6 +63,7 @@ namespace HoloLink
         void SetKeyFrameRequestCallback(std::function<void()> callback);
         void SetClientCountChangedCallback(std::function<void()> callback);
         [[nodiscard]] std::size_t GetClientCount() const;
+        bool DisconnectClient(IOCPNetwork::ConnectionId id, std::uint64_t expectedEpoch = Protocol::InvalidEpoch);
         [[nodiscard]] std::size_t CopyConnectedDevices(std::span<HoloLinkConnectedDevice> devices) const;
 
     private:
@@ -83,6 +84,7 @@ namespace HoloLink
             IOCPNetwork::ConnectionId id{};
             ClientState state = ClientState::AwaitingReady;
             IOCPNetwork::NetworkEndpoint endpoint{};
+            std::uint64_t epoch = Protocol::InvalidEpoch;
             std::chrono::steady_clock::time_point connectedAt = std::chrono::steady_clock::now();
             std::chrono::steady_clock::time_point readyBy = connectedAt + std::chrono::seconds(5);
             std::chrono::steady_clock::time_point backlogSince{};
@@ -109,7 +111,6 @@ namespace HoloLink
         [[nodiscard]] IOCPNetwork::SendResult SendFrame(IOCPNetwork::ConnectionId id, std::span<const IOCPNetwork::Packet> packets);
 
         void MarkClientStreaming(IOCPNetwork::ConnectionId id);
-        void DisconnectClient(IOCPNetwork::ConnectionId id);
 
     private:
         // =====================================================================

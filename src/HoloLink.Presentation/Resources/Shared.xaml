@@ -71,4 +71,37 @@
             </Trigger>
         </Style.Triggers>
     </Style>
+    <Style x:Key="DetailsWindowStyle" TargetType="Window" BasedOn="{StaticResource MainWindowStyle}">
+        <Setter Property="ShowInTaskbar" Value="False"/>
+        <Setter Property="ResizeMode" Value="NoResize"/>
+        <Setter Property="MinWidth" Value="0"/>
+        <Setter Property="MinHeight" Value="0"/>
+        <Setter Property="WindowChrome.WindowChrome">
+            <Setter.Value>
+                <WindowChrome CaptionHeight="60" ResizeBorderThickness="0" GlassFrameThickness="-1"
+                              UseAeroCaptionButtons="False"/>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Window">
+                    <Border Background="{TemplateBinding Background}" Padding="22,12,22,22">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12" Height="36">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource IconButtonStyle}" IsCancel="True"
+                                        WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="닫기">
+                                    <Path Data="{StaticResource CloseIcon}" Style="{StaticResource IconStyle}"/>
+                                </Button>
+                                <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                      Style="{StaticResource IconStyle}" Margin="0,0,10,0"/>
+                                <TextBlock Text="{TemplateBinding Title}" VerticalAlignment="Center"
+                                           Style="{StaticResource SectionTitleTextStyle}"/>
+                            </DockPanel>
+                            <ContentPresenter/>
+                        </DockPanel>
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
 </ResourceDictionary>

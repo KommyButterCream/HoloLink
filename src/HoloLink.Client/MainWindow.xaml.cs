@@ -37,6 +37,15 @@ public partial class MainWindow : Window
         Deactivated += (_, _) => ExitPopup.IsOpen = false;
     }
 
+    private void OnShowDetails(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
+    {
+        if (!_isClosing && _videoHost is not null)
+        {
+            var dialog = new ConnectionWindow(_viewModel) { Owner = this };
+            dialog.ShowDialog();
+        }
+    }
+
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         Loaded -= OnLoaded;

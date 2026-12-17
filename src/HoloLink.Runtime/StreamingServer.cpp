@@ -408,6 +408,7 @@ namespace HoloLink
 
                 auto& item = devices[count++];
                 item = {};
+                item.epoch = client.epoch;
                 item.index = client.id.index;
                 item.generation = client.id.generation;
                 item.state = static_cast<std::uint8_t>(client.state);
@@ -451,7 +452,7 @@ namespace HoloLink
                 return;
             }
 
-            m_clients.push_back(Client{ id, ClientState::AwaitingReady, endpoint });
+            m_clients.push_back(Client{ id, ClientState::AwaitingReady, endpoint, m_streamInfo.epoch });
         }
 
         if (m_clientCountChangedCallback)
@@ -684,7 +685,7 @@ namespace HoloLink
         }
     }
 
-    void StreamingServer::DisconnectClient(IOCPNetwork::ConnectionId id)
+    bool StreamingServer::DisconnectClient(IOCPNetwork::ConnectionId id, std::uint64_t expectedEpoch)
     {
         // 연결 해제 콜백을 기다리는 동안 추가 송신 대상에서 제외한다.
         {
@@ -692,9 +693,11 @@ namespace HoloLink
 
             const auto found = std::ranges::find(m_clients, id, &Client::id);
 
-            if (found == m_clients.end() || found->state == ClientState::Closing)
+            // 확인창이 열린 사이 공유가 재시작되면 이전 목록의 요청을 무시한다.
+            if (found == m_clients.end() || found->state == ClientState::Closing ||
+                (expectedEpoch != Protocol::InvalidEpoch && found->epoch != expectedEpoch))
             {
-                return;
+                return false;
             }
 
             found->state = ClientState::Closing;
@@ -707,5 +710,7 @@ namespace HoloLink
         {
             m_clientCountChangedCallback();
         }
+
+        return true;
     }
 }

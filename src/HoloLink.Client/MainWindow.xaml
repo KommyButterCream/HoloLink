@@ -6,6 +6,10 @@
         Title="HoloLink Client" WindowStartupLocation="CenterScreen"
         Style="{StaticResource MainWindowStyle}">
 
+    <Window.CommandBindings>
+        <CommandBinding Command="{x:Static controls:Workspace.ShowDetails}" Executed="OnShowDetails"/>
+    </Window.CommandBindings>
+
     <controls:Workspace Role="Client" VideoTitle="{Binding VideoTitle}">
         <controls:Workspace.PrimaryAction>
             <Button Style="{StaticResource PrimaryButtonStyle}" IsEnabled="{Binding CanViewVideo}"

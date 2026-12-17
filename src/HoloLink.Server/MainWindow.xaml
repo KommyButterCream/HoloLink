@@ -5,6 +5,10 @@
         Title="HoloLink Server" WindowStartupLocation="CenterScreen"
         Style="{StaticResource MainWindowStyle}">
 
+    <Window.CommandBindings>
+        <CommandBinding Command="{x:Static controls:Workspace.ShowDetails}" Executed="OnShowDetails"/>
+    </Window.CommandBindings>
+
     <controls:Workspace Role="Server" VideoTitle="공유 화면">
         <controls:Workspace.PrimaryAction>
             <Button Content="{Binding ActionText}" Command="{Binding ToggleCaptureCommand}">

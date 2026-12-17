@@ -1,0 +1,66 @@
+<Window x:Class="HoloLink.Client.ConnectionWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="연결 정보" Tag="{StaticResource LinkIcon}" Style="{StaticResource DetailsWindowStyle}"
+        WindowStartupLocation="CenterOwner" Width="440" Height="482">
+    <StackPanel>
+        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <StackPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="서버 주소" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding ServerEndpoint, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="현재 상태" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding StatusText, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="연결 시간" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding DurationText, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="세션 유형" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="화면 보기 전용" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+        <Border Style="{StaticResource CardStyle}" Margin="0,0,0,12">
+            <StackPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="해상도" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding ResolutionText, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="코덱" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding VideoFormat, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="목표 프레임률" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding TargetFpsText, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="표시 프레임률 (fps)" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding PresentedFpsText, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="수신 비트레이트 (Mbps)" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding ReceivedMbpsText, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+                <DockPanel Height="32">
+                    <TextBlock Text="네트워크 RTT (ms)" Style="{StaticResource SecondaryTextStyle}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding RoundTripTimeText, TargetNullValue=—}" HorizontalAlignment="Right" VerticalAlignment="Center"
+                               Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>
+                </DockPanel>
+            </StackPanel>
+        </Border>
+    </StackPanel>
+</Window>
