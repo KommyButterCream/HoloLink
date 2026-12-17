@@ -46,7 +46,7 @@
                             </Button>
                         </DockPanel>
 
-                        <Border x:Name="Body" Grid.Column="1" Margin="0,8,8,8" Padding="30,30,30,16"
+                        <Border x:Name="Body" Grid.Column="1" Margin="0,8,8,8" Padding="15,15,15,8"
                                 Background="{DynamicResource ContentBackgroundBrush}"
                                 BorderBrush="{DynamicResource CardBorderBrush}" BorderThickness="1"
                                 CornerRadius="{DynamicResource CardCornerRadius}">
@@ -73,7 +73,7 @@
                                     <Grid.RowDefinitions>
                                         <RowDefinition Height="39"/>
                                         <RowDefinition Height="*"/>
-                                        <RowDefinition Height="37"/>
+                                        <RowDefinition Height="30"/>
                                         <!-- 양쪽 앱의 영상 크기를 동일하게 유지한다. -->
                                         <RowDefinition Height="80"/>
                                     </Grid.RowDefinitions>
@@ -95,11 +95,11 @@
                                     <ContentPresenter x:Name="Statistics" Grid.Row="3" Margin="0,18,0,0" Content="{TemplateBinding Metrics}"/>
                                 </Grid>
 
-                                <Border x:Name="Settings" Grid.Row="1" Grid.Column="2" Style="{DynamicResource CardStyle}" Padding="18"
+                                <Border x:Name="Settings" Grid.Row="1" Grid.Column="2" Style="{DynamicResource CardStyle}" Padding="14"
                                         VerticalAlignment="Top">
                                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                                         <StackPanel>
-                                            <DockPanel Margin="0,0,0,18">
+                                            <DockPanel Margin="0,0,0,14">
                                                 <ContentPresenter DockPanel.Dock="Right" Content="{TemplateBinding PanelAction}"/>
                                                 <TextBlock x:Name="PanelTitle" Text="송출 설정" VerticalAlignment="Center"
                                                            Style="{DynamicResource SectionTitleTextStyle}"/>
