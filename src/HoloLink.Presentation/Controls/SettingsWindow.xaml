@@ -90,74 +90,76 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <StackPanel>
-        <TextBlock Text="화면 테마" Style="{StaticResource GroupHeading}" Margin="0,2,0,8"/>
-        <UniformGrid Columns="2">
-            <RadioButton Content="다크" IsChecked="{Binding Dark}" Style="{StaticResource ThemeCard}" Margin="0,0,6,0"/>
-            <RadioButton Content="화이트" Tag="Light" IsChecked="{Binding Light}" Style="{StaticResource ThemeCard}" Margin="6,0,0,0"/>
-        </UniformGrid>
-        <TextBlock Text="일반" Style="{StaticResource GroupHeading}"/>
-        <Border Style="{StaticResource CardStyle}" Padding="0">
-            <StackPanel>
-                <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="창 크기 및 위치 기억"
-                              Tag="{StaticResource WindowIcon}" IsChecked="{Binding RememberWindow}"/>
-                <Border Margin="15,0" Height="1" Background="{DynamicResource CardBorderBrush}"/>
-                <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="{Binding ExitLabel}"
-                              Tag="{StaticResource PowerIcon}" IsChecked="{Binding ConfirmExit}"/>
-            </StackPanel>
-        </Border>
-        <TextBlock Text="{Binding Section}" Style="{StaticResource GroupHeading}"/>
-        <Border Style="{StaticResource CardStyle}" Padding="0">
-            <StackPanel>
-                <ToggleButton Content="{Binding RememberLabel}" IsChecked="{Binding RememberSession}">
-                    <ToggleButton.Style>
-                        <Style TargetType="ToggleButton" BasedOn="{StaticResource ToggleSwitchStyle}">
-                            <Setter Property="Tag" Value="{StaticResource LinkIcon}"/>
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsServer}" Value="True">
-                                    <Setter Property="Tag" Value="{StaticResource SlidersIcon}"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </ToggleButton.Style>
-                </ToggleButton>
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+            <TextBlock Text="화면 테마" Style="{StaticResource GroupHeading}" Margin="0,2,0,8"/>
+            <UniformGrid Columns="2">
+                <RadioButton Content="다크" IsChecked="{Binding Dark}" Style="{StaticResource ThemeCard}" Margin="0,0,6,0"/>
+                <RadioButton Content="화이트" Tag="Light" IsChecked="{Binding Light}" Style="{StaticResource ThemeCard}" Margin="6,0,0,0"/>
+            </UniformGrid>
+            <TextBlock Text="일반" Style="{StaticResource GroupHeading}"/>
+            <Border Style="{StaticResource CardStyle}" Padding="0">
                 <StackPanel>
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding IsServer}" Value="True">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
+                    <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="창 크기 및 위치 기억"
+                                  Tag="{StaticResource WindowIcon}" IsChecked="{Binding RememberWindow}"/>
                     <Border Margin="15,0" Height="1" Background="{DynamicResource CardBorderBrush}"/>
-                    <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="연결 성공 시 전체화면"
-                                  Tag="{StaticResource FullScreenIcon}" IsChecked="{Binding AutoFullScreen}"/>
+                    <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="{Binding ExitLabel}"
+                                  Tag="{StaticResource PowerIcon}" IsChecked="{Binding ConfirmExit}"/>
                 </StackPanel>
-            </StackPanel>
-        </Border>
-        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap" Margin="0,8,0,0">
-            <TextBlock.Style>
-                <Style TargetType="TextBlock">
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
-                            <Setter Property="Visibility" Value="Collapsed"/>
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </TextBlock.Style>
-        </TextBlock>
-        <Border Margin="-21,22,-21,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="22,14,22,0">
-            <DockPanel LastChildFill="False">
-                <Button DockPanel.Dock="Right" Content="완료" IsDefault="True" Click="OnDone" Style="{StaticResource PrimaryButtonStyle}" Width="92"/>
-                <Button Click="OnReset" Style="{StaticResource SecondaryButtonStyle}" Background="Transparent" Padding="8,0">
-                    <StackPanel Orientation="Horizontal">
-                        <Path Data="{StaticResource ResetIcon}" Style="{StaticResource IconStyle}" Margin="0,0,7,0"/>
-                        <TextBlock Text="설정 초기화" Style="{StaticResource SecondaryTextStyle}" FontSize="13"/>
+            </Border>
+            <TextBlock Text="{Binding Section}" Style="{StaticResource GroupHeading}"/>
+            <Border Style="{StaticResource CardStyle}" Padding="0">
+                <StackPanel>
+                    <ToggleButton Content="{Binding RememberLabel}" IsChecked="{Binding RememberSession}">
+                        <ToggleButton.Style>
+                            <Style TargetType="ToggleButton" BasedOn="{StaticResource ToggleSwitchStyle}">
+                                <Setter Property="Tag" Value="{StaticResource LinkIcon}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsServer}" Value="True">
+                                        <Setter Property="Tag" Value="{StaticResource SlidersIcon}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </ToggleButton.Style>
+                    </ToggleButton>
+                    <StackPanel>
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsServer}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <Border Margin="15,0" Height="1" Background="{DynamicResource CardBorderBrush}"/>
+                        <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="연결 성공 시 전체화면"
+                                      Tag="{StaticResource FullScreenIcon}" IsChecked="{Binding AutoFullScreen}"/>
                     </StackPanel>
-                </Button>
-            </DockPanel>
-        </Border>
-    </StackPanel>
+                </StackPanel>
+            </Border>
+            <TextBlock Text="{Binding Error}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap" Margin="0,8,0,0">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+            <Border Margin="-21,22,-21,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="22,14,22,0">
+                <DockPanel LastChildFill="False">
+                    <Button DockPanel.Dock="Right" Content="완료" IsDefault="True" Click="OnDone" Style="{StaticResource PrimaryButtonStyle}" Width="92"/>
+                    <Button Click="OnReset" Style="{StaticResource SecondaryButtonStyle}" Background="Transparent" Padding="8,0">
+                        <StackPanel Orientation="Horizontal">
+                            <Path Data="{StaticResource ResetIcon}" Style="{StaticResource IconStyle}" Margin="0,0,7,0"/>
+                            <TextBlock Text="설정 초기화" Style="{StaticResource SecondaryTextStyle}" FontSize="13"/>
+                        </StackPanel>
+                    </Button>
+                </DockPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
 </Window>

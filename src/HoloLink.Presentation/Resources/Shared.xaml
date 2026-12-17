@@ -22,8 +22,8 @@
         <Setter Property="ResizeMode" Value="CanResize"/>
         <Setter Property="Width" Value="{StaticResource MainWindowMinWidth}"/>
         <Setter Property="Height" Value="{StaticResource MainWindowMinHeight}"/>
-        <Setter Property="MinWidth" Value="{StaticResource MainWindowMinWidth}"/>
-        <Setter Property="MinHeight" Value="{StaticResource MainWindowMinHeight}"/>
+        <Setter Property="MinWidth" Value="{DynamicResource MainWindowMinWidth}"/>
+        <Setter Property="MinHeight" Value="{DynamicResource MainWindowMinHeight}"/>
         <Setter Property="Background" Value="{DynamicResource WindowBackgroundBrush}"/>
         <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
         <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}"/>

@@ -13,6 +13,8 @@
     <Geometry x:Key="ExitFullScreenIcon">M3,9 H9 V3 M15,3 V9 H21 M21,15 H15 V21 M9,21 V15 H3</Geometry>
     <Geometry x:Key="PlayIcon">M6,4 L20,12 L6,20 Z</Geometry>
     <Geometry x:Key="StopIcon">M5,5 H19 V19 H5 Z</Geometry>
+    <Geometry x:Key="WarningIcon">M12,2 L23,21 H1 Z M12,9 V14 M12,17 V17.4</Geometry>
+    <Geometry x:Key="ErrorIcon">M22,12 A10,10 0 1 1 2,12 A10,10 0 1 1 22,12 M12,7 V13 M12,16 V16.4</Geometry>
     <Geometry x:Key="CloseIcon">M4,4 L20,20 M20,4 L4,20</Geometry>
     <Geometry x:Key="ChevronDownIcon">M5,9 L12,16 L19,9</Geometry>
 

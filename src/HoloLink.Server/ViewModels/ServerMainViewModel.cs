@@ -418,10 +418,9 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
             History.Add(ActivitySeverity.Error, message, $"HRESULT 0x{(renderResult < 0 ? renderResult : result):X8}");
             ErrorMessage = result switch
             {
-                DxgiErrorAccessLost => "화면 캡처가 중단되었습니다. 디스플레이 설정과 잠금 상태를 확인한 후 ‘다시 시작’을 눌러 주세요.",
-                InvalidFrameSize => "지원하지 않는 화면 크기입니다. 해상도를 변경한 후 다시 시작해 주세요.",
-                < 0 => $"화면 공유가 중단되었습니다. HRESULT 0x{result:X8}",
-                _ => "화면 공유가 중단되었습니다."
+                DxgiErrorAccessLost => $"{message} 디스플레이 설정과 잠금 상태를 확인한 후 ‘다시 시작’을 눌러 주세요.",
+                InvalidFrameSize => $"{message} 해상도를 변경한 후 다시 시작해 주세요.",
+                _ => message
             };
         }
 

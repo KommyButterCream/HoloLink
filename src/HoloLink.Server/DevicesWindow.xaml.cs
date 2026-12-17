@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Threading;
 using HoloLink.Presentation;
+using HoloLink.Presentation.Controls;
 using HoloLink.Server.ViewModels;
 
 namespace HoloLink.Server;
@@ -56,8 +57,7 @@ public partial class DevicesWindow : Window
 
         // 확인 중 목록이 변경되어도 처음 선택한 연결만 해제한다.
         var device = row.Device;
-        if (MessageBox.Show(this, $"{device.DisplayName} 기기의 화면 수신을 종료할까요?",
-            "연결 해제", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
+        if (!MessageWindow.Confirm(this, "연결 해제", $"{device.DisplayName} 기기의 화면 수신을 종료할까요?", "연결 해제"))
         {
             return;
         }
@@ -69,7 +69,7 @@ public partial class DevicesWindow : Window
         }
         catch (COMException error)
         {
-            MessageBox.Show(this, error.Message, "연결 해제", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageWindow.ShowError(this, "연결 해제 실패", error.Message);
         }
     }
 }

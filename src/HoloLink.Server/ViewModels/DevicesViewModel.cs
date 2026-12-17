@@ -8,6 +8,7 @@ internal sealed class DevicesViewModel : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
     public ObservableCollection<DeviceRow> Devices { get; } = [];
+    private int _lastCount;
     public string Summary => $"연결 {Devices.Count}대";
     public string EmptyMessage { get; private set; } = string.Empty;
 
@@ -46,9 +47,16 @@ internal sealed class DevicesViewModel : INotifyPropertyChanged
 
     private void SetMessage(string message)
     {
-        EmptyMessage = message;
-        PropertyChanged?.Invoke(this, new(nameof(Summary)));
-        PropertyChanged?.Invoke(this, new(nameof(EmptyMessage)));
+        if (_lastCount != Devices.Count)
+        {
+            _lastCount = Devices.Count;
+            PropertyChanged?.Invoke(this, new(nameof(Summary)));
+        }
+        if (EmptyMessage != message)
+        {
+            EmptyMessage = message;
+            PropertyChanged?.Invoke(this, new(nameof(EmptyMessage)));
+        }
     }
 }
 
@@ -69,7 +77,23 @@ internal sealed class DeviceRow(ConnectedDevice device) : INotifyPropertyChanged
 
     public void Update(ConnectedDevice next)
     {
+        var previous = Device;
         Device = next;
-        PropertyChanged?.Invoke(this, new(string.Empty));
+        if (previous.DisplayName != next.DisplayName)
+        {
+            PropertyChanged?.Invoke(this, new(nameof(Device)));
+        }
+        if (previous.State != next.State)
+        {
+            PropertyChanged?.Invoke(this, new(nameof(StateText)));
+        }
+        if (previous.RoundTripTimeMs != next.RoundTripTimeMs)
+        {
+            PropertyChanged?.Invoke(this, new(nameof(Latency)));
+        }
+        if ((long)previous.ConnectedDuration.TotalSeconds != (long)next.ConnectedDuration.TotalSeconds)
+        {
+            PropertyChanged?.Invoke(this, new(nameof(Duration)));
+        }
     }
 }

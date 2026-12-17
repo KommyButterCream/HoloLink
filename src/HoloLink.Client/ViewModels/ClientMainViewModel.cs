@@ -168,20 +168,13 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         const int connectionAborted = unchecked((int)0x800704D4);
         const int connectionReset = unchecked((int)0x80072746);
 
-        // 서버가 공유를 중지한 이유는 연결 종료만으로 알 수 없다.
-        ErrorMessage = state != ClientConnectionState.Faulted ? string.Empty : result switch
-        {
-            connectionAborted or connectionReset =>
-                "서버와 연결이 끊어졌습니다. 공유가 시작되면 ‘다시 연결’을 눌러 주세요.",
-            _ => $"연결 또는 영상 처리 오류 (0x{result:X8})"
-        };
-
         if (ConnectionState == state)
         {
             return;
         }
 
         // 종료 이벤트가 연이어 들어와도 연결당 한 번만 기록한다.
+        ErrorMessage = string.Empty;
         var previous = ConnectionState;
         ConnectionState = state;
         _recordStreamStart = state == ClientConnectionState.Connected;
@@ -212,6 +205,8 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
                     _ when previous == ClientConnectionState.Connecting => "서버에 연결하지 못했습니다.",
                     _ => "연결 또는 영상 처리 중 오류가 발생했습니다."
                 };
+                // 원격에서 종료한 구체적인 이유는 통신 오류만으로 판단하지 않는다.
+                ErrorMessage = message;
                 History.Add(renderResult >= 0 && result is connectionAborted or connectionReset
                     ? ActivitySeverity.Warning : ActivitySeverity.Error, message,
                     $"{ServerEndpoint} · HRESULT 0x{(renderResult < 0 ? renderResult : result):X8}");

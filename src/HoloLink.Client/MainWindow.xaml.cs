@@ -24,6 +24,7 @@ public partial class MainWindow : Window
     };
     private NativeVideoHost? _videoHost;
     private TaskCompletionSource? _disconnectCompletion;
+    private bool _confirmingClose;
     private bool _isClosing;
     private bool _closeCompleted;
 
@@ -350,13 +351,10 @@ public partial class MainWindow : Window
             SetFullScreen(false);
         }
 
-        if (state == ClientConnectionState.Faulted)
+        if (renderResult < 0)
         {
-            if (renderResult < 0)
-            {
-                _videoHost.Visibility = Visibility.Hidden;
-                _viewModel.ReportRenderError(renderResult);
-            }
+            _videoHost.Visibility = Visibility.Hidden;
+            _viewModel.ReportRenderError(renderResult);
         }
 
         if (state is ClientConnectionState.Idle or ClientConnectionState.Faulted)
@@ -393,14 +391,22 @@ public partial class MainWindow : Window
 
         e.Cancel = true;
 
-        if (_isClosing)
+        if (_isClosing || _confirmingClose)
         {
             return;
         }
 
-        if (!_settings.CanClose(this, _viewModel.HasActiveConnection, "원격 화면 연결을 종료할까요?"))
+        _confirmingClose = true;
+        try
         {
-            return;
+            if (!_settings.CanClose(this, _viewModel.HasActiveConnection, "원격 화면 연결을 종료할까요?"))
+            {
+                return;
+            }
+        }
+        finally
+        {
+            _confirmingClose = false;
         }
 
         _isClosing = true;

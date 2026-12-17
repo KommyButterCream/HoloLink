@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly SettingsSession<ServerSettings> _settings;
     private readonly ServerMainViewModel _viewModel;
     private NativeVideoHost? _videoHost;
+    private bool _confirmingClose;
     private bool _isClosing;
     private bool _closeCompleted;
     private bool _refreshQueued;
@@ -40,6 +41,12 @@ public partial class MainWindow : Window
     {
         base.OnSourceInitialized(e);
         HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(OnWindowMessage);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _viewModel.SettingsApplied -= SaveSharing;
+        base.OnClosed(e);
     }
 
     private nint OnWindowMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
@@ -130,6 +137,7 @@ public partial class MainWindow : Window
 
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
+        Loaded -= OnLoaded;
         if (DesignerProperties.GetIsInDesignMode(this))
         {
             return;
@@ -214,13 +222,10 @@ public partial class MainWindow : Window
         int renderResult = _videoHost.CaptureState == ServerCaptureState.Faulted ? _videoHost.GetRenderResult() : 0;
         _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult(), _videoHost.ClientCount, renderResult);
 
-        if (_videoHost.CaptureState == ServerCaptureState.Faulted)
+        if (renderResult < 0)
         {
-            if (renderResult < 0)
-            {
-                _videoHost.Visibility = Visibility.Hidden;
-                _viewModel.ReportRenderError(renderResult);
-            }
+            _videoHost.Visibility = Visibility.Hidden;
+            _viewModel.ReportRenderError(renderResult);
         }
 
         // 송출 중에는 설정을 고정하고 중지 또는 오류 후 최신 목록을 가져온다.
@@ -281,15 +286,23 @@ public partial class MainWindow : Window
         }
 
         e.Cancel = true;
-        if (_isClosing)
+        if (_isClosing || _confirmingClose)
         {
             return;
         }
 
-        if (!_settings.CanClose(this, _viewModel.CaptureState is ServerCaptureState.Starting or ServerCaptureState.Running,
-            $"화면 공유를 종료할까요? 연결된 기기 {_viewModel.ClientCount}대의 수신이 중단됩니다."))
+        _confirmingClose = true;
+        try
         {
-            return;
+            if (!_settings.CanClose(this, _viewModel.CaptureState is ServerCaptureState.Starting or ServerCaptureState.Running,
+                $"화면 공유를 종료할까요? 연결된 기기 {_viewModel.ClientCount}대의 수신이 중단됩니다."))
+            {
+                return;
+            }
+        }
+        finally
+        {
+            _confirmingClose = false;
         }
 
         _isClosing = true;

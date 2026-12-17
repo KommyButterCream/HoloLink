@@ -9,7 +9,7 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="controls:Workspace">
-                    <Grid>
+                    <Grid x:Name="LayoutRoot">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="{DynamicResource NavigationWidth}"/>
                             <ColumnDefinition Width="*"/>

@@ -30,7 +30,7 @@ public sealed class SettingsSession<T> where T : AppSettings, new()
         {
             history.Add(ActivitySeverity.Warning, notice);
         }
-        Value.Window?.Restore(owner);
+        WindowPlacement.Attach(owner, Value.Window);
     }
 
     public void Show(Window owner, Action reset)
@@ -61,8 +61,7 @@ public sealed class SettingsSession<T> where T : AppSettings, new()
 
     public bool CanClose(Window owner, bool active, string message) =>
         !active || !Value.General.ConfirmExit ||
-        MessageBox.Show(owner, message, "HoloLink 종료", MessageBoxButton.YesNo,
-            MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes;
+        MessageWindow.Confirm(owner, "HoloLink 종료", message, "종료");
 
     public void SavePlacement(Window owner)
     {
