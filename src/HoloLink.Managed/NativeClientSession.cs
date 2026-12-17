@@ -107,6 +107,30 @@ public sealed class NativeClientSession : IDisposable
         return state;
     }
 
+    public ClientStatistics? GetStatistics()
+    {
+        VerifyAccessAndLifetime();
+
+        const int S_FALSE = 1;
+        int result = NativeMethods.ClientGetStatistics(_handle, out var data);
+        ThrowIfFailed(result, "수신 통계 조회");
+
+        // 연결 상태 알림과 통계 조회 사이에 연결이 종료될 수 있다.
+        if (result == S_FALSE)
+        {
+            return null;
+        }
+
+        return new ClientStatistics(
+            data.Width,
+            data.Height,
+            data.TargetFps,
+            (VideoCodec)data.Codec,
+            data.HasRates != 0 ? data.PresentedFps : null,
+            data.HasRates != 0 ? data.ReceivedMbps : null,
+            data.HasRoundTripTime != 0 ? data.RoundTripTimeUs / 1000.0 : null);
+    }
+
     public int GetLastResult()
     {
         VerifyAccessAndLifetime();

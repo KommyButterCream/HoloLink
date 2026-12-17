@@ -74,6 +74,20 @@ enum class HoloLinkConnectionState : std::uint32_t
 	Faulted
 };
 
+// 연결 중인 스트림의 통계다. 측정 전과 실제 0을 구분하기 위해 유효 여부를 함께 전달한다.
+struct HoloLinkClientStatistics
+{
+	std::uint32_t width = 0;
+	std::uint32_t height = 0;
+	std::uint32_t targetFps = 0;
+	std::uint32_t codec = 0; // H.264 = 1
+	std::uint32_t hasRates = 0; // 표시 FPS와 수신 Mbps의 공통 유효 여부
+	std::uint32_t hasRoundTripTime = 0;
+	double presentedFps = 0.0;
+	double receivedMbps = 0.0; // 조립이 완료된 영상 본문 기준
+	std::uint64_t roundTripTimeUs = 0; // 마지막 유효 하트비트 왕복 시간
+};
+
 extern "C"
 {
 	// =====================================================================
@@ -220,6 +234,10 @@ extern "C"
 	// 상태 변경 이벤트를 수신한 UI 스레드에서 호출한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ClientProcessConnectionEvent(HoloLinkClientHandle client, HoloLinkConnectionState* state) noexcept;
+
+	// UI 스레드에서 약 1초마다 조회한다. 연결된 스트림이 없으면 출력을 비우고 S_FALSE를 반환한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ClientGetStatistics(HoloLinkClientHandle client, HoloLinkClientStatistics* statistics) noexcept;
 
 	// 가장 최근 연결 작업의 오류를 반환한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl

@@ -43,6 +43,11 @@ public sealed class NativeVideoHost : HwndHost
         return GetClient().ProcessConnectionEvent();
     }
 
+    public ClientStatistics? GetClientStatistics()
+    {
+        return GetClient().GetStatistics();
+    }
+
     private NativeClientSession GetClient()
     {
         VerifyAccess();

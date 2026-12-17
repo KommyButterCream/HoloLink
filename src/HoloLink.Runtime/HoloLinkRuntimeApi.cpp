@@ -2,7 +2,7 @@
 #include "ServerSession.h"
 #include "ClientSession.h"
 
-#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t
+#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <memory> // for std::make_unique
 #include <new>    // for std::bad_alloc
 
@@ -11,6 +11,8 @@ namespace
 	// x64 P/Invoke 구조체의 필드 크기와 정렬이 달라지면 Managed 선언도 함께 변경한다.
 	static_assert(sizeof(HoloLinkDisplayInfo) == 112);
 	static_assert(sizeof(HoloLinkServerConfig) == 136);
+	static_assert(sizeof(HoloLinkClientStatistics) == 48);
+	static_assert(static_cast<std::uint32_t>(HoloLink::Protocol::VideoCodec::H264) == 1U);
 
 	template <typename Action>
 	HRESULT InvokeApi(Action&& action) noexcept
@@ -57,7 +59,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 8U;
+	return 9U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -412,6 +414,46 @@ HoloLink_ClientProcessConnectionEvent(HoloLinkClientHandle client, HoloLinkConne
 	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
 		{
 			*state = session.ProcessConnectionEvent();
+
+			return S_OK;
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientGetStatistics(HoloLinkClientHandle client, HoloLinkClientStatistics* statistics) noexcept
+{
+	// 내부 optional과 chrono 타입은 DLL 경계에서 고정 크기의 값으로 변환한다.
+	if (statistics == nullptr)
+	{
+		return E_POINTER;
+	}
+
+	*statistics = {};
+	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
+		{
+			const auto snapshot = session.GetStatistics();
+			if (!snapshot)
+			{
+				return S_FALSE;
+			}
+
+			statistics->width = snapshot->stream.width;
+			statistics->height = snapshot->stream.height;
+			statistics->targetFps = snapshot->stream.fps;
+			statistics->codec = static_cast<std::uint32_t>(snapshot->stream.codec);
+
+			if (snapshot->hasRates)
+			{
+				statistics->hasRates = 1;
+				statistics->presentedFps = snapshot->presentedFps;
+				statistics->receivedMbps = snapshot->receivedMbps;
+			}
+
+			if (snapshot->roundTripTime)
+			{
+				statistics->hasRoundTripTime = 1;
+				statistics->roundTripTimeUs = static_cast<std::uint64_t>(snapshot->roundTripTime->count());
+			}
 
 			return S_OK;
 		});

@@ -138,6 +138,10 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ClientProcessConnectionEvent(nint client, out ClientConnectionState state);
 
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientGetStatistics")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientGetStatistics(nint client, out NativeClientStatistics statistics);
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientGetLastResult")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ClientGetLastResult(nint client, out int result);
