@@ -7,6 +7,7 @@
         Style="{StaticResource MainWindowStyle}">
 
     <Window.CommandBindings>
+        <CommandBinding Command="{x:Static controls:Workspace.ShowSettings}" Executed="OnShowSettings"/>
         <CommandBinding Command="{x:Static controls:Workspace.ShowHistory}" Executed="OnShowHistory"/>
         <CommandBinding Command="{x:Static controls:Workspace.ShowDetails}" Executed="OnShowDetails"/>
     </Window.CommandBindings>

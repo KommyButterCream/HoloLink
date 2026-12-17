@@ -31,6 +31,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     private uint _targetBitrateMbps = StreamSettings.Default.BitrateMbps;
     private DisplayOption? _selectedDisplay;
     private bool _initialSelection = true;
+    private string? _preferredDisplay;
     private string _settingsFeedback = string.Empty;
 
     private uint _clientCount;
@@ -60,6 +61,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
     public ActivityHistory History { get; } = new();
 
+    public event Action<StreamSettings>? SettingsApplied;
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public AsyncCommand ToggleCaptureCommand { get; }
@@ -88,6 +90,24 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
         }
     }
 
+
+    public void RestoreSettings(SharingSettings settings)
+    {
+        _preferredDisplay = settings.DisplayName;
+        _initialSelection = true;
+        _applied = new StreamSettings(settings.BindAddress, settings.Port, settings.TargetFps, settings.BitrateMbps, null);
+        BindAddress = settings.BindAddress;
+        Port = settings.Port.ToString(CultureInfo.InvariantCulture);
+        SelectedFps = settings.TargetFps;
+        TargetBitrateMbps = settings.BitrateMbps;
+        OnPropertyChanged(nameof(ServerEndpoint));
+        OnPropertyChanged(nameof(BindsAllInterfaces));
+        if (Displays.Count != 0)
+        {
+            UpdateDisplays(Displays.Select(item => item.Display).ToArray());
+        }
+    }
+
     public void UpdateDisplays(IReadOnlyList<ServerDisplay> displays, string? queryError = null)
     {
         var options = displays.Select(display => new DisplayOption(display)).ToArray();
@@ -98,10 +118,11 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
         if (_initialSelection)
         {
             selected = options.Where(item => item.Display.RotationDegrees == 0)
-                .OrderByDescending(item => item.Display.IsPrimary)
+                .OrderByDescending(item => item.Display.DeviceName == _preferredDisplay)
+                .ThenByDescending(item => item.Display.IsPrimary)
                 .FirstOrDefault();
 
-            _initialSelection = false;
+            _initialSelection = selected is null;
             _applied = _applied with { Display = selected?.Display };
         }
         else if (_applied.Display is { } applied)
@@ -524,6 +545,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
         ApplySettingsCommand.NotifyCanExecuteChanged();
         CopyAddressCommand.NotifyCanExecuteChanged();
         SettingsFeedback = "설정을 적용했습니다.";
+        SettingsApplied?.Invoke(_applied);
         return true;
     }
 

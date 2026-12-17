@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Interop;
 using HoloLink.Managed;
+using HoloLink.Presentation.Settings;
 using HoloLink.Presentation;
 using HoloLink.Presentation.Controls;
 using HoloLink.Server.Models;
@@ -14,16 +15,23 @@ namespace HoloLink.Server;
 /// </summary>
 public partial class MainWindow : Window
 {
+    private readonly SettingsSession<ServerSettings> _settings;
     private readonly ServerMainViewModel _viewModel;
     private NativeVideoHost? _videoHost;
     private bool _isClosing;
     private bool _closeCompleted;
     private bool _refreshQueued;
 
-    public MainWindow()
+    private bool _resetPending;
+
+    public MainWindow(SettingsSession<ServerSettings> settings)
     {
+        _settings = settings;
         InitializeComponent();
         _viewModel = new ServerMainViewModel(StartSharing, StopCaptureAsync, Clipboard.SetText);
+        _viewModel.SettingsApplied += SaveSharing;
+        _settings.Initialize(this, _viewModel.History);
+        RestoreSettings();
         DataContext = _viewModel;
         Loaded += OnLoaded;
     }
@@ -67,6 +75,38 @@ public partial class MainWindow : Window
         catch (Exception error)
         {
             _viewModel.UpdateDisplays([], error.Message);
+        }
+    }
+
+    private void RestoreSettings()
+    {
+        // 공유 중에는 현재 송출 설정을 보존하고 정지가 끝난 뒤 기본값을 반영한다.
+        _resetPending = _viewModel.CaptureState is not (ServerCaptureState.Idle or ServerCaptureState.Faulted);
+        if (!_resetPending)
+        {
+            _viewModel.RestoreSettings(_settings.Value.Sharing);
+        }
+    }
+
+    private void SaveSharing(StreamSettings settings)
+    {
+        if (_settings.Value.RememberSession)
+        {
+            var next = new SharingSettings(true, settings.BindAddress, settings.Port,
+                settings.Display?.DeviceName, settings.TargetFps, settings.BitrateMbps);
+            if (next != _settings.Value.Sharing)
+            {
+                _settings.Value.Sharing = next;
+                _settings.Save();
+            }
+        }
+    }
+
+    private void OnShowSettings(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
+    {
+        if (!_isClosing)
+        {
+            _settings.Show(this, RestoreSettings);
         }
     }
 
@@ -184,6 +224,11 @@ public partial class MainWindow : Window
         }
 
         // 송출 중에는 설정을 고정하고 중지 또는 오류 후 최신 목록을 가져온다.
+        if (_resetPending && _viewModel.CanEditSettings)
+        {
+            RestoreSettings();
+        }
+
         if (previous != _viewModel.CaptureState && _viewModel.CanEditSettings)
         {
             RefreshDisplays();
@@ -241,6 +286,12 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!_settings.CanClose(this, _viewModel.CaptureState is ServerCaptureState.Starting or ServerCaptureState.Running,
+            $"화면 공유를 종료할까요? 연결된 기기 {_viewModel.ClientCount}대의 수신이 중단됩니다."))
+        {
+            return;
+        }
+
         _isClosing = true;
         _viewModel.SetClosing(true);
 
@@ -252,6 +303,7 @@ public partial class MainWindow : Window
 
             await StopCaptureAsync();
             ReleaseVideoHost();
+            _settings.SavePlacement(this);
             _closeCompleted = true;
             Close();
         }

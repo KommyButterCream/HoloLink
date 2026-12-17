@@ -1,6 +1,8 @@
 using System.Windows;
 using HoloLink.Presentation;
 using HoloLink.Presentation.Services;
+using HoloLink.Presentation.Settings;
+using HoloLink.Server.Models;
 
 namespace HoloLink.Server;
 
@@ -18,8 +20,8 @@ public partial class App : Application
             return;
         }
 
-        Theme.Apply(AppTheme.Dark);
-        MainWindow = new MainWindow();
+        var settings = new SettingsSession<ServerSettings>(Theme);
+        MainWindow = new MainWindow(settings);
         MainWindow.Show();
     }
 }

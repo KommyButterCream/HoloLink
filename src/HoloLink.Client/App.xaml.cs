@@ -1,6 +1,8 @@
 using System.Windows;
 using HoloLink.Presentation;
 using HoloLink.Presentation.Services;
+using HoloLink.Presentation.Settings;
+using HoloLink.Client.Models;
 
 namespace HoloLink.Client;
 
@@ -19,9 +21,9 @@ public partial class App : Application
         }
 
         // UI 테마 적용
-        Theme.Apply(AppTheme.Dark);
+        var settings = new SettingsSession<ClientSettings>(Theme);
 
-        MainWindow = new MainWindow();
+        MainWindow = new MainWindow(settings);
         MainWindow.Show();
     }
 }

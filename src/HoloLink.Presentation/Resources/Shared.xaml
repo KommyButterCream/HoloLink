@@ -11,6 +11,7 @@
         <ResourceDictionary Source="../Styles/Buttons.xaml"/>
         <ResourceDictionary Source="../Styles/Navigation.xaml"/>
         <ResourceDictionary Source="../Styles/Inputs.xaml"/>
+        <ResourceDictionary Source="../Styles/ToggleSwitch.xaml"/>
         <ResourceDictionary Source="../Styles/Tracks.xaml"/>
         <ResourceDictionary Source="../Controls/Workspace.xaml"/>
     </ResourceDictionary.MergedDictionaries>
@@ -86,7 +87,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Window">
-                    <Border Background="{TemplateBinding Background}" Padding="21,11,21,21"
+                    <!-- 보조 창은 활성화와 테마 전환 시 Mica의 바탕 화면 색이 비치지 않도록 한다. -->
+                    <Border Background="{DynamicResource DialogBackgroundBrush}" Padding="21,11,21,21"
                             CornerRadius="8" SnapsToDevicePixels="True"
                             BorderBrush="{DynamicResource DialogBorderBrush}" BorderThickness="1">
                         <DockPanel>

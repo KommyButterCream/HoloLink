@@ -4,6 +4,29 @@ namespace HoloLink.Presentation.Interop;
 
 internal static class DwmNativeMethods
 {
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct NativePlacement
+    {
+        public int Length, Flags, ShowCommand;
+        public int MinX, MinY, MaxX, MaxY;
+        public DwmNativeMethods.Rect NormalPosition;
+    }
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool GetWindowPlacement(nint hwnd, ref NativePlacement placement);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool SetWindowPlacement(nint hwnd, in NativePlacement placement);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    internal static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
+
+    [DllImport("user32.dll")]
+    internal static extern nint MonitorFromRect(in Rect rect, uint flags);
+
+    [DllImport("shcore.dll")]
+    internal static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+
     internal enum WindowAttribute
     {
         UseImmersiveDarkMode = 20,

@@ -4,6 +4,7 @@
     <SolidColorBrush x:Key="WindowBackgroundBrush" Color="#F2F3F5"/>
     <SolidColorBrush x:Key="ContentBackgroundBrush" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="CardBackgroundBrush" Color="#E8E9EE"/>
+    <SolidColorBrush x:Key="DialogBackgroundBrush" Color="#F3F3F3"/>
     <SolidColorBrush x:Key="DialogBorderBrush" Color="#A2A8B4"/>
     <SolidColorBrush x:Key="CardBorderBrush" Color="#1620232B"/>
     <SolidColorBrush x:Key="InputBackgroundBrush" Color="#FFFFFF"/>

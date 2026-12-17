@@ -1,0 +1,163 @@
+<Window x:Class="HoloLink.Presentation.Controls.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="환경 설정" Tag="{StaticResource SettingsIcon}" Style="{StaticResource DetailsWindowStyle}"
+        WindowStartupLocation="CenterOwner" Width="470" SizeToContent="Height">
+    <Window.Resources>
+        <Geometry x:Key="WindowIcon">M3,4 H21 V20 H3 Z M3,9 H21 M6,6 H7 M10,6 H11</Geometry>
+        <Geometry x:Key="PowerIcon">M12,2 V12 M6.5,5.5 A9,9 0 1 0 17.5,5.5</Geometry>
+        <Geometry x:Key="SlidersIcon">M3,6 H8 M12,6 H21 M3,12 H14 M18,12 H21 M3,18 H6 M10,18 H21 M8,4 H12 V8 H8 Z M14,10 H18 V14 H14 Z M6,16 H10 V20 H6 Z</Geometry>
+        <Geometry x:Key="ResetIcon">M3,4 V10 H9 M3,10 A9,9 0 1 1 5,18</Geometry>
+        <Style x:Key="GroupHeading" TargetType="TextBlock" BasedOn="{StaticResource SecondaryTextStyle}">
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Margin" Value="0,18,0,8"/>
+        </Style>
+        <Style x:Key="ThemeCard" TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource KeyboardFocusStyle}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Frame" CornerRadius="9" Padding="7,7,7,0" BorderThickness="2"
+                                Background="{DynamicResource CardBackgroundBrush}" BorderBrush="{DynamicResource CardBorderBrush}">
+                            <StackPanel>
+                                <!-- 미리보기의 두 팔레트는 현재 앱 테마에 영향을 받지 않는다. -->
+                                <Border x:Name="Preview" Background="#202227" CornerRadius="5" Padding="8" Height="79">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="40"/>
+                                            <ColumnDefinition/>
+                                        </Grid.ColumnDefinitions>
+                                        <Path Stroke="#797E90" StrokeThickness="3" Data="M0,4 H18 M0,23 H32 M0,33 H24"/>
+                                        <Path Stroke="#7984FF" StrokeThickness="5" Data="M0,13 H32"/>
+                                        <Border Grid.Column="1" x:Name="Panel" Background="#30333B" CornerRadius="4" Padding="6">
+                                            <Grid>
+                                                <Path Stroke="#818699" StrokeThickness="3" Data="M0,3 H46"/>
+                                                <Rectangle Fill="#6673F5" RadiusX="2" RadiusY="2" Height="5" Width="30"
+                                                           HorizontalAlignment="Right" VerticalAlignment="Top"/>
+                                                <Rectangle Margin="0,11,0,0" Width="30" HorizontalAlignment="Right"
+                                                           Fill="#327C8094" RadiusX="2" RadiusY="2"/>
+                                                <Viewbox Margin="0,11,35,0" Stretch="Fill">
+                                                    <Canvas Width="90" Height="40" ClipToBounds="True">
+                                                        <Rectangle x:Name="Sky" Width="90" Height="40">
+                                                            <Rectangle.Fill>
+                                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                                                    <GradientStop Color="#4850B0"/>
+                                                                    <GradientStop Color="#B19AE4" Offset="0.72"/>
+                                                                    <GradientStop Color="#FFCCA8" Offset="1"/>
+                                                                </LinearGradientBrush>
+                                                            </Rectangle.Fill>
+                                                        </Rectangle>
+                                                        <Ellipse Canvas.Left="63" Canvas.Top="7" Width="10" Height="10" Fill="#FFE7CD"/>
+                                                        <Path x:Name="Hill" Data="M0,24 L21,9 46,28 68,18 90,31 V40 H0 Z" Fill="#555592"/>
+                                                    </Canvas>
+                                                </Viewbox>
+                                            </Grid>
+                                        </Border>
+                                    </Grid>
+                                </Border>
+                                <DockPanel Height="38" Margin="5,0">
+                                    <Border x:Name="Choice" DockPanel.Dock="Right" CornerRadius="8" Width="16" Height="16"
+                                            BorderBrush="{DynamicResource DisabledTextBrush}" BorderThickness="1">
+                                        <Path x:Name="Check" Visibility="Hidden" Data="M2,7 L5,10 12,4" Stroke="White" StrokeThickness="1.6"/>
+                                    </Border>
+                                    <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}"
+                                               Style="{StaticResource BodyTextStyle}" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="Light">
+                                <Setter TargetName="Preview" Property="Background" Value="#E6E8EF"/>
+                                <Setter TargetName="Panel" Property="Background" Value="White"/>
+                                <Setter TargetName="Sky" Property="Fill" Value="#BBD1FF"/>
+                                <Setter TargetName="Hill" Property="Fill" Value="#7689C9"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Frame" Property="BorderBrush" Value="#7984FF"/>
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource AccentSoftBrush}"/>
+                                <Setter TargetName="Choice" Property="Background" Value="{DynamicResource PrimaryButtonBrush}"/>
+                                <Setter TargetName="Choice" Property="BorderBrush" Value="{DynamicResource PrimaryButtonBrush}"/>
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <StackPanel>
+        <TextBlock Text="화면 테마" Style="{StaticResource GroupHeading}" Margin="0,2,0,8"/>
+        <UniformGrid Columns="2">
+            <RadioButton Content="다크" IsChecked="{Binding Dark}" Style="{StaticResource ThemeCard}" Margin="0,0,6,0"/>
+            <RadioButton Content="화이트" Tag="Light" IsChecked="{Binding Light}" Style="{StaticResource ThemeCard}" Margin="6,0,0,0"/>
+        </UniformGrid>
+        <TextBlock Text="일반" Style="{StaticResource GroupHeading}"/>
+        <Border Style="{StaticResource CardStyle}" Padding="0">
+            <StackPanel>
+                <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="창 크기 및 위치 기억"
+                              Tag="{StaticResource WindowIcon}" IsChecked="{Binding RememberWindow}"/>
+                <Border Margin="15,0" Height="1" Background="{DynamicResource CardBorderBrush}"/>
+                <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="{Binding ExitLabel}"
+                              Tag="{StaticResource PowerIcon}" IsChecked="{Binding ConfirmExit}"/>
+            </StackPanel>
+        </Border>
+        <TextBlock Text="{Binding Section}" Style="{StaticResource GroupHeading}"/>
+        <Border Style="{StaticResource CardStyle}" Padding="0">
+            <StackPanel>
+                <ToggleButton Content="{Binding RememberLabel}" IsChecked="{Binding RememberSession}">
+                    <ToggleButton.Style>
+                        <Style TargetType="ToggleButton" BasedOn="{StaticResource ToggleSwitchStyle}">
+                            <Setter Property="Tag" Value="{StaticResource LinkIcon}"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsServer}" Value="True">
+                                    <Setter Property="Tag" Value="{StaticResource SlidersIcon}"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ToggleButton.Style>
+                </ToggleButton>
+                <StackPanel>
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsServer}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <Border Margin="15,0" Height="1" Background="{DynamicResource CardBorderBrush}"/>
+                    <ToggleButton Style="{StaticResource ToggleSwitchStyle}" Content="연결 성공 시 전체화면"
+                                  Tag="{StaticResource FullScreenIcon}" IsChecked="{Binding AutoFullScreen}"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource ErrorBrush}" TextWrapping="Wrap" Margin="0,8,0,0">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <Border Margin="-21,22,-21,0" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CardBorderBrush}" Padding="22,14,22,0">
+            <DockPanel LastChildFill="False">
+                <Button DockPanel.Dock="Right" Content="완료" IsDefault="True" Click="OnDone" Style="{StaticResource PrimaryButtonStyle}" Width="92"/>
+                <Button Click="OnReset" Style="{StaticResource SecondaryButtonStyle}" Background="Transparent" Padding="8,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Path Data="{StaticResource ResetIcon}" Style="{StaticResource IconStyle}" Margin="0,0,7,0"/>
+                        <TextBlock Text="설정 초기화" Style="{StaticResource SecondaryTextStyle}" FontSize="13"/>
+                    </StackPanel>
+                </Button>
+            </DockPanel>
+        </Border>
+    </StackPanel>
+</Window>

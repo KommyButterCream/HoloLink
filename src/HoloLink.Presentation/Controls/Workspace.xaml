@@ -37,7 +37,8 @@
                                     <TextBlock Margin="12,0,0,0" Text="활동 기록"/>
                                 </StackPanel>
                             </Button>
-                            <Button DockPanel.Dock="Bottom" Style="{DynamicResource NavigationButtonStyle}" IsEnabled="False">
+                            <Button DockPanel.Dock="Bottom" Style="{DynamicResource NavigationButtonStyle}"
+                                    Command="{x:Static controls:Workspace.ShowSettings}">
                                 <StackPanel Orientation="Horizontal">
                                     <Path Style="{DynamicResource IconStyle}" Data="{DynamicResource SettingsIcon}"/>
                                     <TextBlock Margin="12,0,0,0" Text="환경 설정"/>

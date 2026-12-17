@@ -19,7 +19,7 @@ public sealed class FullScreenWindow(Window window)
     public static void SetIsFullScreen(DependencyObject target, bool value) =>
         target.SetValue(IsFullScreenProperty, value);
 
-    private WindowPlacement _previous;
+    private NativePlacement _previous;
 
     public bool IsActive => GetIsFullScreen(window);
 
@@ -33,7 +33,7 @@ public sealed class FullScreenWindow(Window window)
         var hwnd = new WindowInteropHelper(window).Handle;
         const uint nearest = 2;
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        _previous = new WindowPlacement { Length = Marshal.SizeOf<WindowPlacement>() };
+        _previous = new NativePlacement { Length = Marshal.SizeOf<NativePlacement>() };
         if (!GetMonitorInfoW(MonitorFromWindow(hwnd, nearest), ref info) ||
             !GetWindowPlacement(hwnd, ref _previous))
         {
@@ -67,21 +67,4 @@ public sealed class FullScreenWindow(Window window)
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
     }
-
-    [StructLayout(LayoutKind.Sequential)]
-    private struct WindowPlacement
-    {
-        public int Length, Flags, ShowCommand;
-        public int MinX, MinY, MaxX, MaxY;
-        public DwmNativeMethods.Rect NormalPosition;
-    }
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool GetWindowPlacement(nint hwnd, ref WindowPlacement placement);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetWindowPlacement(nint hwnd, in WindowPlacement placement);
-
-    [DllImport("user32.dll", SetLastError = true)]
-    private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
 }

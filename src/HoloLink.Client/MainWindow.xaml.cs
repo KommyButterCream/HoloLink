@@ -4,7 +4,9 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using HoloLink.Client.ViewModels;
+using HoloLink.Client.Models;
 using HoloLink.Managed;
+using HoloLink.Presentation.Settings;
 using HoloLink.Presentation;
 using HoloLink.Presentation.Controls;
 using HoloLink.Presentation.Interop;
@@ -13,6 +15,7 @@ namespace HoloLink.Client;
 
 public partial class MainWindow : Window
 {
+    private readonly SettingsSession<ClientSettings> _settings;
     private readonly ClientMainViewModel _viewModel;
     private readonly FullScreenWindow _fullScreen;
     private readonly DispatcherTimer _statisticsTimer = new(DispatcherPriority.Background)
@@ -24,18 +27,41 @@ public partial class MainWindow : Window
     private bool _isClosing;
     private bool _closeCompleted;
 
-    public MainWindow()
+    private bool _resetPending;
+
+    public MainWindow(SettingsSession<ClientSettings> settings)
     {
+        _settings = settings;
         InitializeComponent();
         _fullScreen = new FullScreenWindow(this);
 
         _viewModel = new ClientMainViewModel(Connect, DisconnectAsync, Clipboard.SetText);
         _statisticsTimer.Tick += OnStatisticsTick;
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
+        _settings.Initialize(this, _viewModel.History);
+        RestoreSettings();
         DataContext = _viewModel;
         Loaded += OnLoaded;
         Activated += (_, _) => ExitPopup.IsOpen = _fullScreen.IsActive;
         Deactivated += (_, _) => ExitPopup.IsOpen = false;
+    }
+
+    private void RestoreSettings()
+    {
+        _resetPending = _viewModel.HasActiveConnection;
+        if (!_resetPending)
+        {
+            _viewModel.ServerAddress = _settings.Value.Connection.ServerAddress;
+            _viewModel.Port = _settings.Value.Connection.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+    }
+
+    private void OnShowSettings(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
+    {
+        if (!_isClosing)
+        {
+            _settings.Show(this, RestoreSettings);
+        }
     }
 
     private void OnShowHistory(object sender, System.Windows.Input.ExecutedRoutedEventArgs e)
@@ -296,7 +322,29 @@ public partial class MainWindow : Window
         int result = state == ClientConnectionState.Faulted ? _videoHost.GetLastResult() : 0;
 
         int renderResult = state == ClientConnectionState.Faulted ? _videoHost.GetRenderResult() : 0;
+        var previous = _viewModel.ConnectionState;
         _viewModel.UpdateConnectionState(state, result, renderResult);
+        if (previous != state && state == ClientConnectionState.Connected && !_isClosing)
+        {
+            // 첫 화면이 복사된 연결만 기억한다. 반복 알림으로 전체화면에 다시 진입하지 않는다.
+            var options = _settings.Value.Connection;
+            if (!_resetPending && options.RememberEndpoint && ushort.TryParse(_viewModel.Port, out ushort port) &&
+                (options.ServerAddress != _viewModel.ServerAddress || options.Port != port))
+            {
+                options.ServerAddress = _viewModel.ServerAddress;
+                options.Port = port;
+                _settings.Save();
+            }
+
+            if (options.AutoFullScreen)
+            {
+                SetFullScreen(true);
+            }
+        }
+        if (_resetPending && !_viewModel.HasActiveConnection)
+        {
+            RestoreSettings();
+        }
         if (!_viewModel.CanViewVideo)
         {
             SetFullScreen(false);
@@ -350,6 +398,11 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (!_settings.CanClose(this, _viewModel.HasActiveConnection, "원격 화면 연결을 종료할까요?"))
+        {
+            return;
+        }
+
         _isClosing = true;
         SetFullScreen(false);
         _viewModel.SetClosing(true);
@@ -360,6 +413,7 @@ public partial class MainWindow : Window
             await System.Windows.Threading.Dispatcher.Yield(DispatcherPriority.Background);
             await DisconnectAsync();
             ReleaseVideoHost();
+            _settings.SavePlacement(this);
 
             _closeCompleted = true;
             Close();
