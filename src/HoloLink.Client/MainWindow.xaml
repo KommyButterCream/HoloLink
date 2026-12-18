@@ -4,6 +4,7 @@
         xmlns:controls="clr-namespace:HoloLink.Presentation.Controls;assembly=HoloLink.Presentation"
         xmlns:interop="clr-namespace:HoloLink.Presentation.Interop;assembly=HoloLink.Presentation"
         Title="HoloLink Client" WindowStartupLocation="CenterScreen"
+        Icon="/HoloLink.Client;component/Assets/HoloLink.Client.ico"
         Style="{StaticResource MainWindowStyle}">
 
     <Window.CommandBindings>

@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:HoloLink.Presentation.Controls;assembly=HoloLink.Presentation"
         Title="HoloLink Server" WindowStartupLocation="CenterScreen"
+        Icon="/HoloLink.Server;component/Assets/HoloLink.Server.ico"
         Style="{StaticResource MainWindowStyle}">
 
     <Window.CommandBindings>

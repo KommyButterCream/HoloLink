@@ -41,11 +41,8 @@
 
     <DockPanel LastChildFill="False" Background="Transparent">
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="20,0,0,0">
-            <Border Width="24" Height="24" CornerRadius="7" Background="{DynamicResource PrimaryButtonBrush}">
-                <Path Style="{x:Null}" Width="16" Height="16" StrokeThickness="1.3"
-                      Stroke="{DynamicResource PrimaryButtonTextBrush}"
-                      Data="M2,2.5 H14 Q15,2.5 15,3.5 V11 Q15,12 14,12 H2 Q1,12 1,11 V3.5 Q1,2.5 2,2.5 Z M8,12 V14.5 M5,14.5 H11"/>
-            </Border>
+            <Image Width="24" Height="24" RenderOptions.BitmapScalingMode="HighQuality"
+                   Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}"/>
             <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}"
                        Margin="9,0,0,0" VerticalAlignment="Center"
                        Style="{StaticResource BodyTextStyle}" FontWeight="SemiBold"/>

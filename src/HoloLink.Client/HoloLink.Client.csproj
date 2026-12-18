@@ -3,7 +3,12 @@
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\HoloLink.Client.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="$(ApplicationIcon)" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\HoloLink.Presentation\HoloLink.Presentation.csproj" />
