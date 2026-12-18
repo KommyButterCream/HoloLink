@@ -129,14 +129,9 @@ namespace HoloLink
             return connectionResult;
         }
 
-        const HRESULT renderResult = m_renderResult.load();
+        const HRESULT renderResult = GetRenderResult();
 
-        if (FAILED(renderResult))
-        {
-            return renderResult;
-        }
-
-        return m_viewer.GetLastResult();
+        return FAILED(renderResult) ? renderResult : m_viewer.GetLastResult();
     }
 
     HRESULT ClientSession::Connect(const char* serverAddress, std::uint16_t port)
@@ -158,7 +153,7 @@ namespace HoloLink
 
         FinishConnection();
 
-        const HRESULT renderResult = m_renderResult.load();
+        const HRESULT renderResult = GetRenderResult();
 
         if (FAILED(renderResult))
         {
@@ -185,7 +180,6 @@ namespace HoloLink
             options.network.maxPendingPacketBytes = 32 * 1024 * 1024;
 
             m_control.store(ControlRequest::Idle);
-            m_fitPending.store(false);
             m_connectionResult.store(S_OK);
 
             m_state.store(HoloLinkConnectionState::Connecting);
@@ -237,16 +231,6 @@ namespace HoloLink
 
     HoloLinkConnectionState ClientSession::ProcessConnectionEvent()
     {
-        if (m_fitPending.exchange(false) && m_state.load() == HoloLinkConnectionState::Connected)
-        {
-            const HRESULT result = Fit();
-
-            if (FAILED(result))
-            {
-                RequestStop(result);
-            }
-        }
-
         auto state = m_state.load();
 
         if (state == HoloLinkConnectionState::Idle ||
@@ -257,14 +241,13 @@ namespace HoloLink
             // 연결하지 않은 상태에서도 ImageView의 렌더 오류가 발생할 수 있다.
             if (FAILED(m_renderResult.load()))
             {
-                // 종료된 렌더러는 ClearImage를 처리할 수 없어 마지막 영상을 창과 함께 숨긴다.
+                // WPF가 없는 네이티브 호스트에서도 마지막 화면이 남지 않게 한다.
                 if (const HWND window = m_viewer.GetWindow(); window && IsWindowVisible(window))
                 {
                     ShowWindow(window, SW_HIDE);
                 }
 
                 state = HoloLinkConnectionState::Faulted;
-
                 m_state.store(state);
             }
         }
@@ -926,12 +909,12 @@ namespace HoloLink
         auto& run = *static_cast<ConnectionRun*>(userData);
         auto& self = run.owner;
 
-        // 복사, 교체, 취소, 실패 모두 하나의 참조를 반납한다.
+        // 실패한 슬롯은 디코더에서 격리한다. 렌더 중단은 별도 콜백으로 처리한다.
         const bool failed = info.m_reason == D3D11ImageView::FrameReturnReason::Failed || FAILED(info.m_result);
 
         if (failed)
         {
-            self.RecordRenderError(FAILED(info.m_result) ? info.m_result : E_FAIL);
+            self.RequestStop(FAILED(info.m_result) ? info.m_result : E_FAIL);
         }
 
         if (!self.ReturnFrame(run, info.m_frame, failed))
@@ -940,14 +923,11 @@ namespace HoloLink
             return;
         }
 
-        if (!failed &&
-            info.m_reason == D3D11ImageView::FrameReturnReason::Copied &&
-            run.fitOnCopy && self.IsReceiving())
+        // 첫 복사 성공만 연결 완료로 알린다. 화면 맞춤은 ImageView가 담당한다.
+        if (info.m_reason == D3D11ImageView::FrameReturnReason::Copied &&
+            self.m_state.load() == HoloLinkConnectionState::Connecting)
         {
-            run.fitOnCopy = false;
             self.MarkConnected();
-            self.m_fitPending.store(true);
-            SetEvent(self.m_changed);
         }
     }
 
@@ -1023,8 +1003,6 @@ namespace HoloLink
             slots[index].m_acquireKey = 0;
             slots[index].m_releaseKey = 0;
         }
-
-        run.fitOnCopy = true;
 
         return m_viewer.RegisterLegacyTexturePool(
             slots,

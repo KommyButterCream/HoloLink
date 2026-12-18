@@ -60,15 +60,6 @@ public sealed class NativeServerSession : IDisposable
         }
     }
 
-    public void Fit()
-    {
-        VerifyAccessAndLifetime();
-
-        int result = NativeMethods.ServerFit(_handle);
-
-        ThrowIfFailed(result, "화면 맞춤");
-    }
-
     public int GetLastResult()
     {
         VerifyAccessAndLifetime();

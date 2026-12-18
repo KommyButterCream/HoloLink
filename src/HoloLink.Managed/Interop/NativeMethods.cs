@@ -34,14 +34,6 @@ internal static partial class NativeMethods
     internal static partial int ServerDestroy(nint server);
 
     // =====================================================================
-    // 서버 미리보기 화면 제어
-    // =====================================================================
-
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerFit")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int ServerFit(nint server);
-
-    // =====================================================================
     // 서버 오류 조회
     // =====================================================================
 

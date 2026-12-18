@@ -238,7 +238,7 @@ public partial class MainWindow : Window
     {
         try
         {
-            _videoHost?.Fit();
+            _videoHost?.FitClientVideo();
         }
         catch (Exception error)
         {

@@ -409,6 +409,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
             var message = result switch
             {
                 _ when renderResult < 0 => "화면 출력 장치에 오류가 발생했습니다.",
+                unchecked((int)0x800705B4) => "화면 공유 처리 시간이 초과되었습니다. 다시 시작해 주세요.",
                 DxgiErrorAccessLost => "화면 캡처가 중단되었습니다.",
                 InvalidFrameSize => "지원하지 않는 화면 크기입니다.",
                 unchecked((int)0x80072740) => $"{_applied.Port} 포트가 이미 사용 중입니다.",

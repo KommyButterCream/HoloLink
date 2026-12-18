@@ -254,16 +254,7 @@ public sealed class NativeVideoHost : HwndHost
         base.Dispose(disposing);
     }
 
-    public void Fit()
-    {
-        if (_role == VideoHostRole.Client)
-        {
-            GetClient().Fit();
-            return;
-        }
-
-        GetServer().Fit();
-    }
+    public void FitClientVideo() => GetClient().Fit();
 
     public int GetRenderResult()
     {

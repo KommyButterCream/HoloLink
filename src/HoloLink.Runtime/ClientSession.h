@@ -56,6 +56,7 @@ namespace HoloLink
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
         [[nodiscard]] HRESULT GetRenderResult() const noexcept
         {
+            // 일반 명령의 마지막 오류는 렌더 중단을 뜻하지 않는다.
             return m_renderResult.load();
         }
 
@@ -128,8 +129,6 @@ namespace HoloLink
 
             std::uint64_t viewerGeneration = 0;
             std::uint64_t sequence = 0;
-
-            bool fitOnCopy = true;
 
             std::mutex framesMutex;
 
@@ -268,8 +267,6 @@ namespace HoloLink
         // =====================================================================
         // 영상 출력
         // =====================================================================
-        std::atomic<bool> m_fitPending = false;
-
         D3D11ImageView::ImageView m_viewer;
 
         // =====================================================================

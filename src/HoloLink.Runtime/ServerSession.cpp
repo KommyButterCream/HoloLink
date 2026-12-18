@@ -65,12 +65,6 @@ namespace HoloLink
         return m_viewer.Destroy();
     }
 
-    HRESULT ServerSession::Fit() noexcept
-    {
-        // 현재 이미지가 영상 영역에 맞도록 카메라 조정을 요청한다.
-        return m_viewer.FitImage();
-    }
-
     HWND ServerSession::GetWindow() const noexcept
     {
         // 영상 창의 소유권은 ImageView에 유지한다.
@@ -182,23 +176,13 @@ namespace HoloLink
             return E_INVALIDARG;
         }
 
-        const HRESULT renderResult = m_renderResult.load();
+        const HRESULT renderResult = GetRenderResult();
         if (FAILED(renderResult))
         {
             return renderResult;
         }
 
-        const HRESULT viewerResult = m_viewer.GetLastResult();
-
-        if (FAILED(viewerResult))
-        {
-            return viewerResult;
-        }
-
         m_captureResult.store(S_OK);
-
-        m_firstFrame = true;
-        m_fitPending.store(false);
 
         {
             std::lock_guard<std::mutex> lock(m_controlMutex);
@@ -993,13 +977,6 @@ namespace HoloLink
             return FAILED(result) ? result : E_UNEXPECTED;
         }
 
-        if (m_firstFrame)
-        {
-            m_firstFrame = false;
-            m_fitPending.store(true);
-            SetEvent(m_changed);
-        }
-
         return S_OK;
     }
 
@@ -1144,8 +1121,8 @@ namespace HoloLink
 
         if (info.m_reason == D3D11ImageView::FrameReturnReason::Failed || FAILED(info.m_result))
         {
-            // 공유 접근권을 보장할 수 없어 생산자와 렌더러 종료 후에만 사용권을 회수한다.
-            self.RecordRenderError(FAILED(info.m_result) ? info.m_result : E_FAIL);
+            // 실패한 슬롯의 사용권은 풀 해제까지 보관한다. 렌더 중단은 OnRenderError가 알린다.
+            self.RecordCaptureError(FAILED(info.m_result) ? info.m_result : E_FAIL);
             return;
         }
 
@@ -1259,18 +1236,6 @@ namespace HoloLink
             return HoloLinkCaptureState::Starting;
 
         case WorkerPhase::Capturing:
-            if (m_fitPending.exchange(false))
-            {
-                const HRESULT result = Fit();
-
-                if (FAILED(result))
-                {
-                    RecordCaptureError(result);
-
-                    return HoloLinkCaptureState::Stopping;
-                }
-            }
-
             return HoloLinkCaptureState::Running;
 
         case WorkerPhase::Stopping:
@@ -1289,14 +1254,14 @@ namespace HoloLink
 
                     if (FAILED(result))
                     {
-                        RecordCaptureError(result);
+                        RecordRenderError(result);
                     }
                 }
             }
 
-            // HWND의 파괴는 호스트에 맡기고 복구 불가능한 마지막 화면만 숨긴다.
-            if (FAILED(m_renderResult.load()))
+            if (FAILED(GetRenderResult()))
             {
+                // WPF가 없는 네이티브 호스트에서도 마지막 화면이 남지 않게 한다.
                 if (const HWND window = m_viewer.GetWindow(); window && IsWindowVisible(window))
                 {
                     ShowWindow(window, SW_HIDE);

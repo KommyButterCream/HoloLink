@@ -46,11 +46,11 @@ namespace HoloLink
 
         [[nodiscard]] HRESULT Destroy() noexcept;
 
-        [[nodiscard]] HRESULT Fit() noexcept;
         [[nodiscard]] HWND GetWindow() const noexcept;
         [[nodiscard]] HRESULT GetLastResult() const noexcept;
         [[nodiscard]] HRESULT GetRenderResult() const noexcept
         {
+            // 일반 명령의 마지막 오류는 렌더 중단을 뜻하지 않는다.
             return m_renderResult.load();
         }
         [[nodiscard]] std::uint32_t GetClientCount() const;
@@ -238,10 +238,8 @@ namespace HoloLink
 
         // 최신 프레임 사용권을 즉시 확보하지 못한 경우 반납 시 재시도한다.
         std::atomic<bool> m_retryKeyFrame = false;
-        std::atomic<bool> m_fitPending = false;
 
         std::uint64_t m_viewerPoolGeneration = 0;
-        bool m_firstFrame = true;
 
         // 공유를 시작할 때마다 이전 스트림과 구분되는 세대를 발급한다.
         std::uint64_t m_nextStreamEpoch = Protocol::InvalidEpoch;

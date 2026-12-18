@@ -61,7 +61,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 12U;
+	return 13U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -138,17 +138,6 @@ HoloLink_ServerDestroy(HoloLinkServerHandle server) noexcept
 			delete &session;
 
 			return S_OK;
-		});
-}
-
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
-HoloLink_ServerFit(
-	HoloLinkServerHandle server) noexcept
-{
-	// UI 스레드에서 화면 맞춤 요청을 전달한다.
-	return InvokeSession(server, [](HoloLink::ServerSession& session) -> HRESULT
-		{
-			return session.Fit();
 		});
 }
 
