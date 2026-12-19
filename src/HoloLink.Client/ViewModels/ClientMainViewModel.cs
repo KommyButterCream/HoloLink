@@ -163,9 +163,10 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
         NotifyAvailabilityChanged();
     }
 
-    public void UpdateConnectionState(ClientConnectionState state, int result, int renderResult = 0)
+    public void UpdateConnectionState(ClientConnectionState state, int result, int renderResult = 0, SessionError error = default)
     {
         const int connectionAborted = unchecked((int)0x800704D4);
+        const int networkNameDeleted = unchecked((int)0x80070040);
         const int connectionReset = unchecked((int)0x80072746);
 
         if (ConnectionState == state)
@@ -199,18 +200,27 @@ public sealed class ClientMainViewModel : INotifyPropertyChanged
                 var message = result switch
                 {
                     _ when renderResult < 0 => "원격 화면 출력 중 오류가 발생했습니다.",
+                    _ when error.Source == SessionErrorSource.DecoderInit => "디코더를 초기화하지 못했습니다. GPU와 드라이버를 확인해 주세요.",
+                    _ when error.Source == SessionErrorSource.Decoder => "영상 디코딩이 중단되었습니다. 다시 연결해 주세요.",
+                    _ when error.Source == SessionErrorSource.SharedFrame => result == unchecked((int)0x800705B4)
+                        ? "원격 화면 처리 시간이 초과되었습니다. 다시 연결해 주세요."
+                        : "원격 화면의 프레임을 처리하지 못했습니다. 다시 연결해 주세요.",
+                    _ when error.Source == SessionErrorSource.Heartbeat => "서버 응답 시간이 초과되었습니다. 다시 연결해 주세요.",
+                    _ when error.Source == SessionErrorSource.StreamInfo => "서버의 송출 정보를 제시간에 받지 못했습니다.",
+                    _ when error.Source == SessionErrorSource.KeyFrame => "영상을 복구할 키 프레임을 제시간에 받지 못했습니다.",
+                    unchecked((int)0x800705B4) when error.Source == SessionErrorSource.Network => "네트워크 응답 시간이 초과되었습니다.",
                     unchecked((int)0x8007274D) => "서버에서 연결을 거부했습니다.",
                     unchecked((int)0x800705B4) => "연결 또는 영상 처리 시간이 초과되었습니다. 다시 연결해 주세요.",
                     unchecked((int)0x8007274C) => "서버 응답 시간이 초과되었습니다.",
-                    connectionAborted or connectionReset => "서버와의 연결이 끊어졌습니다.",
+                    connectionAborted or connectionReset or networkNameDeleted => "서버와의 연결이 끊어졌습니다. 다시 연결해 주세요.",
                     _ when previous == ClientConnectionState.Connecting => "서버에 연결하지 못했습니다.",
                     _ => "연결 또는 영상 처리 중 오류가 발생했습니다."
                 };
                 // 원격에서 종료한 구체적인 이유는 통신 오류만으로 판단하지 않는다.
                 ErrorMessage = message;
-                History.Add(renderResult >= 0 && result is connectionAborted or connectionReset
+                History.Add(renderResult >= 0 && result is connectionAborted or connectionReset or networkNameDeleted
                     ? ActivitySeverity.Warning : ActivitySeverity.Error, message,
-                    $"{ServerEndpoint} · HRESULT 0x{(renderResult < 0 ? renderResult : result):X8}");
+                    $"{ServerEndpoint} · {error.Describe(result, renderResult)}");
                 _connectedTime.Reset();
                 break;
         }

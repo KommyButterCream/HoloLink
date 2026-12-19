@@ -41,6 +41,10 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerGetLastResult(nint server, out int result);
 
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetErrorInfo")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ServerGetErrorInfo(nint server, out NativeErrorInfo info);
+
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetRenderResult")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerGetRenderResult(nint server, out int result);
@@ -151,6 +155,10 @@ internal static partial class NativeMethods
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientGetLastResult")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ClientGetLastResult(nint client, out int result);
+
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientGetErrorInfo")]
+    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+    internal static partial int ClientGetErrorInfo(nint client, out NativeErrorInfo info);
 
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientGetRenderResult")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]

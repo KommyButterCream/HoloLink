@@ -142,6 +142,13 @@ public sealed class NativeClientSession : IDisposable
         return result;
     }
 
+    public SessionError GetErrorInfo()
+    {
+        VerifyAccessAndLifetime();
+        ThrowIfFailed(NativeMethods.ClientGetErrorInfo(_handle, out var info), "세션 오류 조회");
+        return info.Copy();
+    }
+
     public int GetRenderResult()
     {
         VerifyAccessAndLifetime();

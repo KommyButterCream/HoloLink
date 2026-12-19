@@ -53,7 +53,12 @@ namespace HoloLink
 
         [[nodiscard]] HWND GetWindow() const noexcept;
 
-        [[nodiscard]] HRESULT GetLastResult() const noexcept;
+		[[nodiscard]] HRESULT GetLastResult() const noexcept;
+		[[nodiscard]] HoloLinkErrorInfo GetErrorInfo() const noexcept
+		{
+			return m_error.load();
+		}
+
         [[nodiscard]] HRESULT GetRenderResult() const noexcept
         {
             // 일반 명령의 마지막 오류는 렌더 중단을 뜻하지 않는다.
@@ -164,7 +169,8 @@ namespace HoloLink
         void MarkConnected() noexcept;
 
         void RecordRenderError(HRESULT result) noexcept;
-        void RequestStop(HRESULT result = S_OK) noexcept;
+		void RequestStop(HRESULT result = S_OK, HoloLinkErrorInfo info = {}) noexcept;
+		HRESULT StopForDecoderError(HoloLinkErrorSource source) noexcept;
 
         // =====================================================================
         // 디코더 초기화 및 종료
@@ -244,7 +250,8 @@ namespace HoloLink
 
         std::atomic<HoloLinkConnectionState> m_state = HoloLinkConnectionState::Idle;
 
-        std::atomic<HRESULT> m_connectionResult = S_OK;
+		// 첫 실패의 HRESULT와 상세 정보를 한 번에 게시한다.
+		std::atomic<HoloLinkErrorInfo> m_error{};
 
         // 렌더 오류는 재접속 시 유지하고 영상 창을 다시 생성할 때 초기화한다.
         std::atomic<HRESULT> m_renderResult = S_OK;

@@ -220,7 +220,9 @@ public partial class MainWindow : Window
 
         var previous = _viewModel.CaptureState;
         int renderResult = _videoHost.CaptureState == ServerCaptureState.Faulted ? _videoHost.GetRenderResult() : 0;
-        _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult(), _videoHost.ClientCount, renderResult);
+        var error = _videoHost.CaptureState == ServerCaptureState.Faulted ? _videoHost.GetErrorInfo() : default;
+        _viewModel.UpdateCaptureState(_videoHost.CaptureState, _videoHost.GetLastResult(),
+            _videoHost.ClientCount, renderResult, error);
 
         if (renderResult < 0)
         {

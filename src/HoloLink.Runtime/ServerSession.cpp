@@ -74,7 +74,7 @@ namespace HoloLink
     HRESULT ServerSession::GetLastResult() const noexcept
     {
         // 렌더 스레드에서 발생한 비동기 오류도 포함해 조회한다.
-        const HRESULT result = m_captureResult.load();
+		const HRESULT result = GetErrorInfo().result;
 
         return FAILED(result) ? result : m_viewer.GetLastResult();
     }
@@ -182,7 +182,7 @@ namespace HoloLink
             return renderResult;
         }
 
-        m_captureResult.store(S_OK);
+		m_error.store({});
 
         {
             std::lock_guard<std::mutex> lock(m_controlMutex);
@@ -557,7 +557,7 @@ namespace HoloLink
 		{
 			const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
 
-			return ToEncoderHResult(error.code, error.nativeHResult);
+			return RecordEncoderError(error, HoloLinkErrorSource::EncoderInit);
 		}
 
 		// 인코더가 입력 사용을 마치거나 출력 패킷 및 오류를 발생시키면 Runtime에 통지한다.
@@ -605,7 +605,7 @@ namespace HoloLink
         {
             const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
 
-            return ToEncoderHResult(error.code, error.nativeHResult);
+			return RecordEncoderError(error, HoloLinkErrorSource::EncoderInit);
         }
 
         // 미리보기와 인코더의 사용권을 캡처 슬롯별로 관리한다.
@@ -682,7 +682,7 @@ namespace HoloLink
         {
             const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
 
-            return ToEncoderHResult(error.code, error.nativeHResult);
+			return RecordEncoderError(error, HoloLinkErrorSource::EncoderInit);
         }
 
         if (m_phase.load() != WorkerPhase::Initializing)
@@ -800,7 +800,9 @@ namespace HoloLink
         // 인코더의 치명적 오류를 Runtime 오류로 변환하여 종료를 요청한다.
         auto& self = *static_cast<ServerSession*>(userData);
 
-        self.RecordCaptureError(ToEncoderHResult(errorCode));
+		auto error = self.m_run->encoder.GetLastErrorInfo();
+		error.code = errorCode;
+		self.RecordEncoderError(error, HoloLinkErrorSource::Encoder);
     }
 
     HRESULT ServerSession::SubmitLatestFrame()
@@ -868,7 +870,7 @@ namespace HoloLink
             return E_INVALIDARG;
 
         case NvEncEnqueueResult::EncoderFaulted:
-            return ToEncoderHResult(m_run->encoder.GetLastError());
+			return RecordEncoderError(m_run->encoder.GetLastErrorInfo(), HoloLinkErrorSource::Encoder);
 
         default:
             return E_UNEXPECTED;
@@ -1073,7 +1075,8 @@ namespace HoloLink
         if (info.m_reason == D3D11ImageView::FrameReturnReason::Failed || FAILED(info.m_result))
         {
             // 실패한 슬롯의 사용권은 풀 해제까지 보관한다. 렌더 중단은 OnRenderError가 알린다.
-            self.RecordCaptureError(FAILED(info.m_result) ? info.m_result : E_FAIL);
+			const HRESULT result = FAILED(info.m_result) ? info.m_result : E_FAIL;
+			self.RecordCaptureError(result, { result, HoloLinkErrorSource::SharedFrame });
             return;
         }
 
@@ -1145,7 +1148,7 @@ namespace HoloLink
 
         if (errorCode != NvEncErrorCode::None)
         {
-            RecordCaptureError(ToEncoderHResult(errorCode));
+			RecordEncoderError(run.encoder.GetLastErrorInfo(), HoloLinkErrorSource::Encoder);
         }
 
 		ShutdownSessionDevice(run.m_encodeDevice);
@@ -1219,7 +1222,7 @@ namespace HoloLink
                 }
             }
 
-            return FAILED(m_captureResult.load())
+			return FAILED(GetErrorInfo().result)
                 ? HoloLinkCaptureState::Faulted
                 : HoloLinkCaptureState::Idle;
         }
@@ -1253,7 +1256,19 @@ namespace HoloLink
         }
     }
 
-    void ServerSession::RecordCaptureError(HRESULT result) noexcept
+	HRESULT ServerSession::RecordEncoderError(const NvEncErrorInfo& error, HoloLinkErrorSource source) noexcept
+	{
+		const HRESULT result = ToEncoderHResult(error.code, error.nativeHResult);
+		HoloLinkErrorInfo info{ result, source };
+		info.codecCode = static_cast<std::uint32_t>(error.code);
+		info.nvencStatus = error.nvencStatus;
+		info.operation = error.operation;
+		RecordCaptureError(result, info);
+
+		return result;
+	}
+
+	void ServerSession::RecordCaptureError(HRESULT result, HoloLinkErrorInfo info) noexcept
     {
         // 최초 실패만 저장하고 제어 스레드와 UI에 상태 변경을 알린다.
         if (SUCCEEDED(result))
@@ -1261,9 +1276,10 @@ namespace HoloLink
             result = E_FAIL;
         }
 
-        HRESULT expected = S_OK;
+		info.result = result;
+		HoloLinkErrorInfo expected{};
 
-        if (m_captureResult.compare_exchange_strong(expected, result))
+		if (m_error.compare_exchange_strong(expected, info))
         {
             RequestStop();
             SetEvent(m_changed);

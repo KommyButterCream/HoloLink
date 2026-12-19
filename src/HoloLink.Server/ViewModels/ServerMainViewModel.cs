@@ -378,7 +378,8 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
         }
     }
 
-    public void UpdateCaptureState(ServerCaptureState state, int result, uint clientCount, int renderResult = 0)
+    public void UpdateCaptureState(ServerCaptureState state, int result, uint clientCount,
+        int renderResult = 0, SessionError error = default)
     {
         // 네이티브 세션에서 전달한 상태와 연결 수를 반영한다.
         ClientCount = state is ServerCaptureState.Idle
@@ -409,14 +410,21 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
             var message = result switch
             {
                 _ when renderResult < 0 => "화면 출력 장치에 오류가 발생했습니다.",
+                _ when error.Source == SessionErrorSource.EncoderInit => "인코더를 초기화하지 못했습니다. GPU와 드라이버를 확인해 주세요.",
+                _ when error.Source == SessionErrorSource.Encoder => "영상 인코딩이 중단되었습니다. 다시 시작해 주세요.",
+                _ when error.Source == SessionErrorSource.SharedFrame => result == unchecked((int)0x800705B4)
+                    ? "미리보기 영상 처리 시간이 초과되었습니다. 다시 시작해 주세요."
+                    : "미리보기 프레임을 처리하지 못했습니다. 다시 시작해 주세요.",
                 unchecked((int)0x800705B4) => "화면 공유 처리 시간이 초과되었습니다. 다시 시작해 주세요.",
+                unchecked((int)0x887A0007) => "그래픽 장치가 초기화되어 화면 공유가 중단되었습니다. 다시 시작해 주세요.",
+                unchecked((int)0x887A0005) => "캡처 장치 연결이 끊어졌습니다. 그래픽 장치를 확인해 주세요.",
                 DxgiErrorAccessLost => "화면 캡처가 중단되었습니다.",
                 InvalidFrameSize => "지원하지 않는 화면 크기입니다.",
                 unchecked((int)0x80072740) => $"{_applied.Port} 포트가 이미 사용 중입니다.",
                 _ when previous == ServerCaptureState.Starting => "화면 공유를 시작하지 못했습니다.",
                 _ => "화면 공유가 중단되었습니다."
             };
-            History.Add(ActivitySeverity.Error, message, $"HRESULT 0x{(renderResult < 0 ? renderResult : result):X8}");
+            History.Add(ActivitySeverity.Error, message, error.Describe(result, renderResult));
             ErrorMessage = result switch
             {
                 DxgiErrorAccessLost => $"{message} 디스플레이 설정과 잠금 상태를 확인한 후 ‘다시 시작’을 눌러 주세요.",

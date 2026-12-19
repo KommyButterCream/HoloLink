@@ -46,7 +46,12 @@ namespace HoloLink
         [[nodiscard]] HRESULT Destroy() noexcept;
 
         [[nodiscard]] HWND GetWindow() const noexcept;
-        [[nodiscard]] HRESULT GetLastResult() const noexcept;
+		[[nodiscard]] HRESULT GetLastResult() const noexcept;
+		[[nodiscard]] HoloLinkErrorInfo GetErrorInfo() const noexcept
+		{
+			return m_error.load();
+		}
+
         [[nodiscard]] HRESULT GetRenderResult() const noexcept
         {
             // 일반 명령의 마지막 오류는 렌더 중단을 뜻하지 않는다.
@@ -207,7 +212,8 @@ namespace HoloLink
         [[nodiscard]] static HRESULT ToEncoderHResult(NvEncErrorCode errorCode, HRESULT nativeHResult = S_OK) noexcept;
         [[nodiscard]] bool ReturnPreviewFrame(const D3D11ImageView::SharedFrameId& id) noexcept;
         void RecordRenderError(HRESULT result) noexcept;
-        void RecordCaptureError(HRESULT result) noexcept;
+		HRESULT RecordEncoderError(const NvEncErrorInfo& error, HoloLinkErrorSource source) noexcept;
+		void RecordCaptureError(HRESULT result, HoloLinkErrorInfo info = {}) noexcept;
 
     private:
         // =====================================================================
@@ -237,7 +243,8 @@ namespace HoloLink
 
         // 첫 실패를 보존하며 제어·렌더 스레드에서도 기록할 수 있다.
         std::atomic<HRESULT> m_renderResult = S_OK;
-        std::atomic<HRESULT> m_captureResult = S_OK;
+		// 첫 실패의 HRESULT와 상세 정보를 한 번에 게시한다.
+		std::atomic<HoloLinkErrorInfo> m_error{};
 
         // 캡처 스레드와 제어 스레드의 인코더 입력 제출을 직렬화한다.
         std::mutex m_encodeSubmitMutex; // 인코더 입력 준비와 제출 순서

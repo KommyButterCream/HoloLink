@@ -122,7 +122,7 @@ namespace HoloLink
     HRESULT ClientSession::GetLastResult() const noexcept
     {
         // 연결 오류를 우선 반환하고 렌더 스레드 오류도 함께 확인한다.
-        const HRESULT connectionResult = m_connectionResult.load();
+		const HRESULT connectionResult = GetErrorInfo().result;
 
         if (FAILED(connectionResult))
         {
@@ -180,7 +180,7 @@ namespace HoloLink
             options.network.maxPendingPacketBytes = 32 * 1024 * 1024;
 
             m_control.store(ControlRequest::Idle);
-            m_connectionResult.store(S_OK);
+			m_error.store({});
 
             m_state.store(HoloLinkConnectionState::Connecting);
 
@@ -207,20 +207,20 @@ namespace HoloLink
         }
         catch (const std::bad_alloc&)
         {
-            HRESULT expected = S_OK;
-            m_connectionResult.compare_exchange_strong(expected, E_OUTOFMEMORY);
+			HoloLinkErrorInfo first{};
+			m_error.compare_exchange_strong(first, { E_OUTOFMEMORY });
         }
         catch (...)
         {
-            HRESULT expected = S_OK;
-            m_connectionResult.compare_exchange_strong(expected, E_FAIL);
+			HoloLinkErrorInfo first{};
+			m_error.compare_exchange_strong(first, { E_FAIL });
         }
 
         m_state.store(HoloLinkConnectionState::Faulted);
 
         SetEvent(m_changed);
 
-        return m_connectionResult.load();
+		return GetErrorInfo().result;
     }
 
     void ClientSession::Disconnect() noexcept
@@ -494,8 +494,10 @@ namespace HoloLink
                     // IDR 복구 제한 시간을 넘기는 경우 연결 종료
                     // 스트리밍 정상 상태에서는 deadline 이 max 값으로 설정되어
                     // 있으므로 이곳을 타지 않는다.
-                    lock.unlock();
-                    RequestStop(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+					const auto source = m_idrWait.epoch == Protocol::InvalidEpoch
+						? HoloLinkErrorSource::StreamInfo : HoloLinkErrorSource::KeyFrame;
+					lock.unlock();
+					RequestStop(HRESULT_FROM_WIN32(ERROR_TIMEOUT), { S_OK, source });
                     break;
                 }
 
@@ -598,7 +600,7 @@ namespace HoloLink
         }
     }
 
-    void ClientSession::RequestStop(HRESULT result) noexcept
+	void ClientSession::RequestStop(HRESULT result, HoloLinkErrorInfo info) noexcept
     {
         // 최초 종료 요청만 상태와 오류를 확정하고 제어 스레드를 깨운다.
         auto state = m_state.load();
@@ -610,8 +612,9 @@ namespace HoloLink
             {
                 if (FAILED(result))
                 {
-                    HRESULT expected = S_OK;
-                    m_connectionResult.compare_exchange_strong(expected, result);
+					HoloLinkErrorInfo first{};
+					info.result = result;
+					m_error.compare_exchange_strong(first, info);
                 }
 
                 // 등록 중에는 제어 스레드만 요청을 완료할 수 있다. 핸들을 빌려준 콜백을 먼저 깨우지 않는다.
@@ -624,7 +627,21 @@ namespace HoloLink
         }
     }
 
-    HRESULT ClientSession::InitializeDecoder()
+	HRESULT ClientSession::StopForDecoderError(HoloLinkErrorSource source) noexcept
+	{
+		const auto error = m_decoder.GetLastErrorInfo();
+		const HRESULT result = ToDecoderHResult(error);
+		HoloLinkErrorInfo info{ result, source };
+		info.codecCode = static_cast<std::uint32_t>(error.code);
+		info.cudaResult = error.cudaResult;
+		info.cudaRuntimeResult = error.cudaRuntimeResult;
+		info.operation = error.operation;
+		RequestStop(result, info);
+
+		return result;
+	}
+
+	HRESULT ClientSession::InitializeDecoder()
     {
         // 디코더 입력 큐와 Legacy 공유 출력 텍스처 설정을 준비한다.
         NvDecConfig config{};
@@ -643,7 +660,7 @@ namespace HoloLink
 
 		if (!m_decoder.Initialize(m_decodeDevice.GetDevice(), config, m_decodeDevice.GetImmediateContextGate()))
 		{
-			return ToDecoderHResult(m_decoder.GetLastErrorInfo());
+			return StopForDecoderError(HoloLinkErrorSource::DecoderInit);
 		}
 
         return S_OK;
@@ -657,7 +674,7 @@ namespace HoloLink
 
         if (!m_decoder.StartDecodeThread())
         {
-            return ToDecoderHResult(m_decoder.GetLastErrorInfo());
+			return StopForDecoderError(HoloLinkErrorSource::DecoderInit);
         }
 
         return S_OK;
@@ -809,8 +826,9 @@ namespace HoloLink
             error = E_OUTOFMEMORY;
             break;
         case NvDecEnqueueResult::DecoderFaulted:
-            error = ToDecoderHResult(m_decoder.GetLastErrorInfo());
-            break;
+			StopForDecoderError(HoloLinkErrorSource::Decoder);
+
+			return false;
         case NvDecEnqueueResult::NotRunning:
             error = HRESULT_FROM_WIN32(ERROR_INVALID_STATE);
             break;
@@ -826,7 +844,9 @@ namespace HoloLink
     void ClientSession::OnDisconnected(IOCPNetwork::DisconnectInfo info) noexcept
     {
         // 연결 종료 원인을 기록하고 제어 스레드에 정리를 요청한다.
-        RequestStop(ToDisconnectHResult(info));
+		const auto source = info.reason == IOCPNetwork::DisconnectReason::HeartbeatTimeout
+			? HoloLinkErrorSource::Heartbeat : HoloLinkErrorSource::Network;
+		RequestStop(ToDisconnectHResult(info), { S_OK, source });
     }
 
     void ClientSession::OnDecodedFrame(const D3D11NvDecoder::Frame& frame, void* userData) noexcept
@@ -870,7 +890,7 @@ namespace HoloLink
         }
 
         auto& self = *static_cast<ClientSession*>(userData);
-        self.RequestStop(ToDecoderHResult(self.m_decoder.GetLastErrorInfo()));
+		self.StopForDecoderError(HoloLinkErrorSource::Decoder);
     }
 
     void ClientSession::OnFrameReturned(void* userData, const D3D11ImageView::FrameReturnInfo& info) noexcept
@@ -883,7 +903,8 @@ namespace HoloLink
 
         if (failed)
         {
-            self.RequestStop(FAILED(info.m_result) ? info.m_result : E_FAIL);
+			const HRESULT result = FAILED(info.m_result) ? info.m_result : E_FAIL;
+			self.RequestStop(result, { result, HoloLinkErrorSource::SharedFrame });
         }
 
         if (!self.ReturnFrame(run, info.m_frame, failed))
@@ -911,8 +932,8 @@ namespace HoloLink
         HRESULT expected = S_OK;
         if (FAILED(result) && m_renderResult.compare_exchange_strong(expected, result))
         {
-            expected = S_OK;
-            m_connectionResult.compare_exchange_strong(expected, result);
+			HoloLinkErrorInfo first{};
+			m_error.compare_exchange_strong(first, { result });
             RequestStop();
             SetEvent(m_changed);
         }
@@ -1207,7 +1228,7 @@ namespace HoloLink
         }
 
         // 네트워크와 렌더링 오류를 함께 확인하고 최종 연결 상태를 결정한다.
-        const HRESULT connectionResult = m_connectionResult.load();
+		const HRESULT connectionResult = GetErrorInfo().result;
         const HRESULT renderResult = m_renderResult.load();
 
         const auto state =

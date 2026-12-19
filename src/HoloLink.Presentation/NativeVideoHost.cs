@@ -256,6 +256,9 @@ public sealed class NativeVideoHost : HwndHost
 
     public void FitClientVideo() => GetClient().Fit();
 
+    public SessionError GetErrorInfo() =>
+        _role == VideoHostRole.Client ? GetClient().GetErrorInfo() : GetServer().GetErrorInfo();
+
     public int GetRenderResult()
     {
         return _role == VideoHostRole.Client

@@ -18,6 +18,32 @@
 #define HOLOLINK_RUNTIME_API __declspec(dllimport)
 #endif
 
+enum class HoloLinkErrorSource : std::uint32_t
+{
+	Unknown,
+	Network,
+	Heartbeat,
+	StreamInfo,
+	KeyFrame,
+	SharedFrame,
+	EncoderInit,
+	Encoder,
+	DecoderInit,
+	Decoder
+};
+
+// operation은 DLL의 정적 문자열이다. 호출자는 DLL을 해제하기 전에 복사한다.
+struct HoloLinkErrorInfo
+{
+	HRESULT result = S_OK;
+	HoloLinkErrorSource source = HoloLinkErrorSource::Unknown;
+	std::uint32_t codecCode = 0;
+	std::uint32_t nvencStatus = 0;
+	std::int32_t cudaResult = 0;
+	std::int32_t cudaRuntimeResult = 0;
+	const char* operation = nullptr;
+};
+
 namespace HoloLink
 {
 	class ServerSession;
@@ -167,6 +193,10 @@ extern "C"
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ServerGetLastResult(HoloLinkServerHandle server, HRESULT* result) noexcept;
 
+	// 세션 최초 오류의 상세 정보다. 다음 시작 요청에서 초기화한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ServerGetErrorInfo(HoloLinkServerHandle server, HoloLinkErrorInfo* info) noexcept;
+
 	// 영상 창을 다시 생성해야 하는 렌더 오류만 조회한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ServerGetRenderResult(HoloLinkServerHandle server, HRESULT* result) noexcept;
@@ -295,6 +325,10 @@ extern "C"
 	// 가장 최근 연결 작업의 오류를 반환한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl
 		HoloLink_ClientGetLastResult(HoloLinkClientHandle client, HRESULT* result) noexcept;
+
+	// 세션 최초 오류의 상세 정보다. 다음 시작 요청에서 초기화한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl
+		HoloLink_ClientGetErrorInfo(HoloLinkClientHandle client, HoloLinkErrorInfo* info) noexcept;
 
 	// 영상 창을 다시 생성해야 하는 렌더 오류만 조회한다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl

@@ -324,7 +324,8 @@ public partial class MainWindow : Window
 
         int renderResult = state == ClientConnectionState.Faulted ? _videoHost.GetRenderResult() : 0;
         var previous = _viewModel.ConnectionState;
-        _viewModel.UpdateConnectionState(state, result, renderResult);
+        var error = state == ClientConnectionState.Faulted ? _videoHost.GetErrorInfo() : default;
+        _viewModel.UpdateConnectionState(state, result, renderResult, error);
         if (previous != state && state == ClientConnectionState.Connected && !_isClosing)
         {
             // 첫 화면이 복사된 연결만 기억한다. 반복 알림으로 전체화면에 다시 진입하지 않는다.

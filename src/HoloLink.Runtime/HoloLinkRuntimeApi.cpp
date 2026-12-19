@@ -61,7 +61,7 @@ extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl
 HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 13U;
+	return 14U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -160,6 +160,22 @@ HoloLink_ServerGetLastResult(
 
 			return S_OK;
 		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ServerGetErrorInfo(HoloLinkServerHandle server, HoloLinkErrorInfo* info) noexcept
+{
+	if (!info)
+	{
+		return E_POINTER;
+	}
+
+	return InvokeSession(server, [&](HoloLink::ServerSession& session) -> HRESULT
+	{
+		*info = session.GetErrorInfo();
+
+		return S_OK;
+	});
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
@@ -531,6 +547,22 @@ HoloLink_ClientGetLastResult(HoloLinkClientHandle client, HRESULT* result) noexc
 
 			return S_OK;
 		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
+HoloLink_ClientGetErrorInfo(HoloLinkClientHandle client, HoloLinkErrorInfo* info) noexcept
+{
+	if (!info)
+	{
+		return E_POINTER;
+	}
+
+	return InvokeSession(client, [&](HoloLink::ClientSession& session) -> HRESULT
+	{
+		*info = session.GetErrorInfo();
+
+		return S_OK;
+	});
 }
 
 extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl
