@@ -1,10 +1,10 @@
 #include "ServerSession.h"
 
+#include "SessionDevice.h"
+
 #include <winsock2.h> // for IN_ADDR, AF_INET
 #include <ws2tcpip.h> // for InetPtonA
-#include <d3d11_1.h>   // for ID3D11Device1
-#include <dxgi.h>      // for IDXGIDevice, IDXGIAdapter, DXGI_ADAPTER_DESC
-#include <wrl/client.h> // for Microsoft::WRL::ComPtr
+#include <dxgi.h> // for DXGI_ADAPTER_DESC, DXGI_ERROR_UNSUPPORTED
 
 #include <algorithm> // for std::min, std::max
 #include <chrono> // for std::chrono::steady_clock, std::chrono::milliseconds
@@ -449,175 +449,126 @@ namespace HoloLink
         SetEvent(m_changed);
     }
 
-    HRESULT ServerSession::GetAdapterDescription(const D3D11RenderEngine& engine, DXGI_ADAPTER_DESC& description) noexcept
-    {
-        // 실제 생성된 D3D11 장치가 사용하는 GPU 정보를 조회한다.
-        description = {};
+	HRESULT ServerSession::InitializeCapture(CaptureRun& run)
+	{
+		// 캡처 장치와 공유 텍스처를 먼저 준비한다.
+		auto& device = run.m_captureDevice;
+		const HRESULT result = InitializeSessionDevice(device);
 
-        ID3D11Device1* const device = engine.GetD3DDevice();
+		if (FAILED(result))
+		{
+			return result;
+		}
 
-        if (!device)
-        {
-            return E_UNEXPECTED;
-        }
+		if (!run.capture.Initialize(device.GetDevice(), run.captureConfig, device.GetImmediateContextGate()))
+		{
+			const HRESULT captureResult = run.capture.GetLastCaptureError();
 
-        Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDevice;
+			return FAILED(captureResult) ? captureResult : E_FAIL;
+		}
 
-        HRESULT result = device->QueryInterface(IID_PPV_ARGS(dxgiDevice.GetAddressOf()));
-        if (FAILED(result))
-        {
-            return result;
-        }
+		// 재시작할 때도 새 출력 크기를 확인한 뒤 인코더와 공유 풀을 등록한다.
+		if (!Protocol::IsValidFrameSize(run.capture.GetOutputWidth(), run.capture.GetOutputHeight()))
+		{
+			return WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
+		}
 
-        Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
-        result = dxgiDevice->GetAdapter(adapter.GetAddressOf());
+		if (run.serverOptions.port != 0)
+		{
+			const HRESULT displayResult = CheckSelectedDisplay(run);
+			if (FAILED(displayResult))
+			{
+				return displayResult;
+			}
+		}
 
-        if (FAILED(result))
-        {
-            return result;
-        }
+		run.capture.SetFrameCaptureCallback(&ServerSession::OnFrameCaptured, this);
+		run.capture.SetCaptureEventCallback(&ServerSession::OnCaptureError, this);
 
-        return adapter->GetDesc(&description);
-    }
+		return S_OK;
+	}
 
-    HRESULT ServerSession::InitializeRenderEngine(D3D11RenderEngine& engine)
-    {
-        // 캡처와 인코딩에 필요한 D3D11 장치만 초기화한다.
-        RenderEngineConfig config{};
+	HRESULT ServerSession::InitializeEncoder(CaptureRun& run)
+	{
+		// 인코딩 전용 장치의 호환성을 확인하고 캡처 출력에 맞춰 NVENC를 초기화한다.
+		constexpr UINT NvidiaVendorId = 0x10DE;
 
-        config.initDebugLayer = false;
-        config.initD3D = true;
-        config.initD2D = false;
-        config.initFontManager = false;
+		// 캡처와 같은 GPU에 독립된 인코딩 장치를 만들어 공유 텍스처를 연다.
+		auto& device = run.m_encodeDevice;
+		IDXGIAdapter* const adapter = run.m_captureDevice.GetAdapter();
 
-        if (!engine.SetImmediateContextGateEnabled(true))
-        {
-            return E_FAIL;
-        }
+		if (!adapter)
+		{
+			return E_UNEXPECTED;
+		}
 
-        if (!engine.Initialize(config))
-        {
-            return E_FAIL;
-        }
+		HRESULT result = InitializeSessionDevice(device, adapter);
 
-        return S_OK;
-    }
+		if (FAILED(result))
+		{
+			return result;
+		}
 
-    HRESULT ServerSession::InitializeCapture(CaptureRun& run)
-    {
-        // 캡처 장치와 공유 텍스처를 먼저 준비한다.
-        const HRESULT result = InitializeRenderEngine(run.captureEngine);
+		DXGI_ADAPTER_DESC captureAdapter{};
+		result = adapter->GetDesc(&captureAdapter);
 
-        if (FAILED(result))
-        {
-            return result;
-        }
+		if (FAILED(result))
+		{
+			return result;
+		}
 
-        if (!run.capture.Initialize(run.captureEngine, run.captureConfig))
-        {
-            const HRESULT captureResult = run.capture.GetLastCaptureError();
+		DXGI_ADAPTER_DESC encodeAdapter{};
+		result = device.GetAdapter()->GetDesc(&encodeAdapter);
 
-            return FAILED(captureResult) ? captureResult : E_FAIL;
-        }
+		if (FAILED(result))
+		{
+			return result;
+		}
 
-        // 재시작할 때도 새 출력 크기를 확인한 뒤 인코더와 공유 풀을 등록한다.
-        if (!Protocol::IsValidFrameSize(run.capture.GetOutputWidth(), run.capture.GetOutputHeight()))
-        {
-            return WINCODEC_ERR_IMAGESIZEOUTOFRANGE;
-        }
+		// NVENC를 사용할 NVIDIA 장치인지 확인한다.
+		if (encodeAdapter.VendorId != NvidiaVendorId)
+		{
+			return DXGI_ERROR_UNSUPPORTED;
+		}
 
-        if (run.serverOptions.port != 0)
-        {
-            const HRESULT displayResult = CheckSelectedDisplay(run);
-            if (FAILED(displayResult))
-            {
-                return displayResult;
-            }
-        }
+		// 서로 다른 GPU에서 생성한 공유 텍스처의 사용을 제한한다.
+		if (captureAdapter.AdapterLuid.HighPart != encodeAdapter.AdapterLuid.HighPart ||
+		    captureAdapter.AdapterLuid.LowPart != encodeAdapter.AdapterLuid.LowPart)
+		{
+			return DXGI_ERROR_UNSUPPORTED;
+		}
 
-        run.capture.SetFrameCaptureCallback(&ServerSession::OnFrameCaptured, this);
-        run.capture.SetCaptureEventCallback(&ServerSession::OnCaptureError, this);
+		// 캡처 출력 크기와 목표 프레임률을 기준으로 인코더를 구성한다.
+		NvEncConfig encoderConfig{};
 
-        return S_OK;
-    }
+		encoderConfig.width = run.capture.GetOutputWidth();
+		encoderConfig.height = run.capture.GetOutputHeight();
 
-    HRESULT ServerSession::InitializeEncoder(CaptureRun& run)
-    {
-        // 인코딩 전용 장치의 호환성을 확인하고 캡처 출력에 맞춰 NVENC를 초기화한다.
-        constexpr UINT NvidiaVendorId = 0x10DE;
+		encoderConfig.frameRateNumerator = static_cast<std::uint32_t>(run.captureConfig.targetFps);
+		encoderConfig.frameRateDenominator = 1;
 
-        HRESULT result = InitializeRenderEngine(run.encodeEngine);
+		encoderConfig.averageBitrateBps = run.bitrateBps;
+		encoderConfig.gopLengthFrames = NvEncConfig::InfiniteGop;
+		encoderConfig.vbvBufferFrames = 8;
+		encoderConfig.encodeSlotCount = 4;
 
-        if (FAILED(result))
-        {
-            return result;
-        }
+		// 인코딩 전용 장치와 해당 장치의 Immediate Context 접근 제어기를 전달한다.
+		if (!run.encoder.Initialize(device.GetDevice(), encoderConfig, device.GetImmediateContextGate()))
+		{
+			const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
 
-        DXGI_ADAPTER_DESC captureAdapter{};
+			return ToEncoderHResult(error.code, error.nativeHResult);
+		}
 
-        result = GetAdapterDescription(run.captureEngine, captureAdapter);
+		// 인코더가 입력 사용을 마치거나 출력 패킷 및 오류를 발생시키면 Runtime에 통지한다.
+		run.encoder.SetFrameReleaseCallback(&ServerSession::OnEncodeFrameReleased, this);
+		run.encoder.SetEncodedPacketCallback(&ServerSession::OnEncodedPacket, this);
+		run.encoder.SetErrorCallback(&ServerSession::OnEncoderError, this);
 
-        if (FAILED(result))
-        {
-            return result;
-        }
+		return S_OK;
+	}
 
-        DXGI_ADAPTER_DESC encodeAdapter{};
-
-        result = GetAdapterDescription(run.encodeEngine, encodeAdapter);
-
-        if (FAILED(result))
-        {
-            return result;
-        }
-
-        // NVENC를 사용할 NVIDIA 장치인지 확인한다.
-        if (encodeAdapter.VendorId != NvidiaVendorId)
-        {
-            return DXGI_ERROR_UNSUPPORTED;
-        }
-
-        // 서로 다른 GPU에서 생성한 공유 텍스처의 사용을 제한한다.
-        if (captureAdapter.AdapterLuid.HighPart != encodeAdapter.AdapterLuid.HighPart ||
-            captureAdapter.AdapterLuid.LowPart != encodeAdapter.AdapterLuid.LowPart)
-        {
-            return DXGI_ERROR_UNSUPPORTED;
-        }
-
-        // 캡처 출력 크기와 목표 프레임률을 기준으로 인코더를 구성한다.
-        NvEncConfig encoderConfig{};
-
-        encoderConfig.width = run.capture.GetOutputWidth();
-        encoderConfig.height = run.capture.GetOutputHeight();
-
-        encoderConfig.frameRateNumerator = static_cast<std::uint32_t>(run.captureConfig.targetFps);
-        encoderConfig.frameRateDenominator = 1;
-
-        encoderConfig.averageBitrateBps = run.bitrateBps;
-        encoderConfig.gopLengthFrames = NvEncConfig::InfiniteGop;
-        encoderConfig.vbvBufferFrames = 8;
-        encoderConfig.encodeSlotCount = 4;
-
-        // 인코딩 전용 장치와 해당 장치의 Immediate Context 접근 제어기를 전달한다.
-        if (!run.encoder.Initialize(
-            run.encodeEngine.GetD3DDevice(),
-            encoderConfig,
-            run.encodeEngine.GetImmediateContextGate()))
-        {
-            const NvEncErrorInfo error = run.encoder.GetLastErrorInfo();
-
-            return ToEncoderHResult(error.code, error.nativeHResult);
-        }
-
-        // 인코더가 입력 사용을 마치거나 출력 패킷 및 오류를 발생시키면 Runtime에 통지한다.
-        run.encoder.SetFrameReleaseCallback(&ServerSession::OnEncodeFrameReleased, this);
-        run.encoder.SetEncodedPacketCallback(&ServerSession::OnEncodedPacket, this);
-        run.encoder.SetErrorCallback(&ServerSession::OnEncoderError, this);
-
-        return S_OK;
-    }
-
-    HRESULT ServerSession::RegisterCapturePool(CaptureRun& run)
+	HRESULT ServerSession::RegisterCapturePool(CaptureRun& run)
     {
         // 같은 캡처 풀을 인코더와 미리보기 장치에 등록한다.
         const std::uint32_t count = run.capture.GetFramePoolCount();
@@ -1182,7 +1133,7 @@ namespace HoloLink
         UnregisterCapturePool();
 
         run.capture.Shutdown();
-        run.captureEngine.Shutdown();
+		ShutdownSessionDevice(run.m_captureDevice);
     }
 
     void ServerSession::ShutdownEncoder(CaptureRun& run)
@@ -1197,7 +1148,7 @@ namespace HoloLink
             RecordCaptureError(ToEncoderHResult(errorCode));
         }
 
-        run.encodeEngine.Shutdown();
+		ShutdownSessionDevice(run.m_encodeDevice);
     }
 
     void ServerSession::UnregisterCapturePool()

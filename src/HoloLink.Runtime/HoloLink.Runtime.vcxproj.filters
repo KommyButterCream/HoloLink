@@ -18,6 +18,9 @@
     <ClInclude Include="HoloLinkRuntimeApi.h">
       <Filter>Common</Filter>
     </ClInclude>
+    <ClInclude Include="SessionDevice.h">
+      <Filter>Common</Filter>
+    </ClInclude>
     <ClInclude Include="ServerSession.h">
       <Filter>Server</Filter>
     </ClInclude>
@@ -42,6 +45,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="HoloLinkRuntimeApi.cpp">
+      <Filter>Common</Filter>
+    </ClCompile>
+    <ClCompile Include="SessionDevice.cpp">
       <Filter>Common</Filter>
     </ClCompile>
     <ClCompile Include="ServerSession.cpp">

@@ -4,7 +4,7 @@
 #include "StreamingClient.h"
 #include "StreamProtocol.h"
 
-#include "D3D11Engine/Core/D3D11RenderEngine.h"
+#include "D3D11Engine/Device/D3D11Device.h"
 #include "D3D11ImageView/D3D11ImageView/ImageView.h"
 #include "NVCodec/NvDecode/D3D11NvDecoder.h"
 
@@ -170,8 +170,6 @@ namespace HoloLink
         // 디코더 초기화 및 종료
         // =====================================================================
 
-        [[nodiscard]] HRESULT InitializeDecodeEngine();
-
         [[nodiscard]] HRESULT InitializeDecoder();
 
         [[nodiscard]] HRESULT StartDecoder(ConnectionRun& run);
@@ -273,8 +271,8 @@ namespace HoloLink
         // 디코딩 리소스
         // =====================================================================
 
-        // 디코더가 빌린 게이트는 엔진의 멤버다. 역순 소멸로 디코더부터 정리한다.
-        D3D11RenderEngine m_decodeEngine;
+		// 디코더가 빌린 게이트가 유지되도록 장치를 먼저 선언한다.
+		D3D11Engine::D3D11Device m_decodeDevice;
         D3D11NvDecoder m_decoder;
 
         // =====================================================================

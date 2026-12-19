@@ -1,7 +1,6 @@
 <Project>
   <ItemGroup>
     <HoloLinkNativeProject Include="$(HoloLinkRoot)src\HoloLink.Runtime\HoloLink.Runtime.vcxproj" />
-    <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)D3D11Engine\D3D11Engine\D3D11Engine.vcxproj" />
     <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)D3D11DuplicateEngine\D3D11DuplicateEngine\D3D11DuplicateEngine.vcxproj" />
     <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)NvCodec\NvCodec\NvCodec.vcxproj" />
     <HoloLinkNativeProject Include="$(HoloLinkModuleRoot)D3D11ImageView\D3D11ImageView\D3D11ImageView.vcxproj" />
@@ -16,7 +15,8 @@
              RemoveProperties="TargetFramework;TargetFrameworks;RuntimeIdentifier;SelfContained">
       <Output TaskParameter="TargetOutputs" ItemName="_HoloLinkNativeDll" />
     </MSBuild>
-    <Error Condition="'@(_HoloLinkNativeDll->Count())' != '6'" Text="네이티브 DLL 출력 경로 6개를 확인하지 못했습니다." />
+    <Error Condition="'@(_HoloLinkNativeDll->Count())' != '@(HoloLinkNativeProject->Count())'" Text="네이티브 DLL 출력 경로를 모두 확인하지 못했습니다." />
+    <Error Condition="'%(_HoloLinkNativeDll.Extension)' != '.dll'" Text="네이티브 복사 대상은 DLL이어야 합니다. %(_HoloLinkNativeDll.Identity)" />
     <Error Condition="!Exists('%(_HoloLinkNativeDll.Identity)')" Text="네이티브 DLL이 없습니다: %(_HoloLinkNativeDll.Identity)" />
     <ItemGroup>
       <_HoloLinkNativePdb Include="@(_HoloLinkNativeDll->'%(RootDir)%(Directory)%(Filename).pdb')" />

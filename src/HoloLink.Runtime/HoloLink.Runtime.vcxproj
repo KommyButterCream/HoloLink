@@ -149,11 +149,13 @@
   <ItemGroup>
     <ClCompile Include="ClientSession.cpp" />
     <ClCompile Include="FrameAssembler.cpp" />
+    <ClCompile Include="SessionDevice.cpp" />
     <ClCompile Include="ServerSession.cpp" />
     <ClCompile Include="ServerDisplays.cpp" />
     <ClInclude Include="ClientSession.h" />
     <ClInclude Include="FrameAssembler.h" />
     <ClInclude Include="HoloLinkRuntimeApi.h" />
+    <ClInclude Include="SessionDevice.h" />
     <ClCompile Include="HoloLinkRuntimeApi.cpp" />
     <ClInclude Include="ServerSession.h" />
     <ClInclude Include="StreamingClient.h" />

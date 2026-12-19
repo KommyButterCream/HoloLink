@@ -4,12 +4,11 @@
 #include "StreamingServer.h"
 #include "ServerActivityQueue.h"
 
-#include "D3D11Engine/Core/D3D11RenderEngine.h"
+#include "D3D11Engine/Device/D3D11Device.h"
 #include "D3D11DuplicateEngine/D3D11DuplicateEngine/D3D11DuplicateEngine.h"
 #include "D3D11ImageView/D3D11ImageView/ImageView.h"
 #include "NVCodec/NvEncode/D3D11NvEncoder.h"
 
-#include <dxgi.h>   // for DXGI_ADAPTER_DESC
 #include <condition_variable> // for std::condition_variable
 #include <atomic>   // for std::atomic
 #include <cstdint>  // for std::int32_t, std::uint32_t, std::uint64_t
@@ -96,8 +95,8 @@ namespace HoloLink
 
         struct CaptureRun
         {
-            // 선언 역순으로 파괴되므로 캡처 엔진보다 device가 오래 유지된다.
-            D3D11RenderEngine captureEngine;
+			// 캡처와 인코더가 빌린 게이트는 각 장치와 함께 마지막에 해제한다.
+			D3D11Engine::D3D11Device m_captureDevice;
             D3D11DuplicateEngine capture;
 
             // 호출자 메모리를 참조하지 않도록 제어 스레드 시작 전에 실행별 설정을 소유한다.
@@ -114,7 +113,7 @@ namespace HoloLink
             std::uint64_t nextStreamFrameId = Protocol::InvalidFrameId;
 
             // 인코딩 전용 장치와 H.264 인코더
-            D3D11RenderEngine encodeEngine;
+			D3D11Engine::D3D11Device m_encodeDevice;
             D3D11NvEncoder encoder;
 
             // 정상 종료 완료를 확인한 뒤에만 CaptureRun을 삭제한다.
@@ -144,14 +143,6 @@ namespace HoloLink
         void WaitForControlRequests(CaptureRun& run);
 
         [[nodiscard]] HRESULT SubmitRequestedKeyFrame(CaptureRun& run);
-
-        // =====================================================================
-        // D3D11 장치 초기화
-        // =====================================================================
-
-        [[nodiscard]] static HRESULT InitializeRenderEngine(D3D11RenderEngine& engine);
-
-        [[nodiscard]] static HRESULT GetAdapterDescription(const D3D11RenderEngine& engine, DXGI_ADAPTER_DESC& description) noexcept;
 
         // =====================================================================
         // 캡처 및 인코더 초기화

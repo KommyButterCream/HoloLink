@@ -1,6 +1,6 @@
 #include "ClientSession.h"
 
-#include <d3d11_1.h> // for ID3D11Device1
+#include "SessionDevice.h"
 
 #include <algorithm> // for std::min
 #include <chrono> // for std::chrono::steady_clock, std::chrono::duration, std::chrono::microseconds, std::chrono::milliseconds, std::chrono::seconds
@@ -378,7 +378,7 @@ namespace HoloLink
             return S_FALSE;
         }
 
-        HRESULT result = InitializeDecodeEngine();
+		HRESULT result = InitializeSessionDevice(m_decodeDevice);
 
         if (FAILED(result) || !IsReceiving())
         {
@@ -624,34 +624,6 @@ namespace HoloLink
         }
     }
 
-    HRESULT ClientSession::InitializeDecodeEngine()
-    {
-        // CUDA Interop에 사용할 디코더 전용 D3D11 장치를 초기화한다.
-        RenderEngineConfig config{};
-
-        config.initDebugLayer = false;
-        config.initD3D = true;
-        config.initD2D = false;
-        config.initFontManager = false;
-
-        if (!m_decodeEngine.SetImmediateContextGateEnabled(true))
-        {
-            return E_FAIL;
-        }
-
-        if (!m_decodeEngine.Initialize(config))
-        {
-            return E_FAIL;
-        }
-
-        if (m_decodeEngine.GetD3DDevice() == nullptr)
-        {
-            return E_POINTER;
-        }
-
-        return S_OK;
-    }
-
     HRESULT ClientSession::InitializeDecoder()
     {
         // 디코더 입력 큐와 Legacy 공유 출력 텍스처 설정을 준비한다.
@@ -669,13 +641,10 @@ namespace HoloLink
         config.maxOutputLagFrames = 3;
         config.maxDecodeSurfaces = 20;
 
-        if (!m_decoder.Initialize(
-            m_decodeEngine.GetD3DDevice(),
-            config,
-            m_decodeEngine.GetImmediateContextGate()))
-        {
-            return ToDecoderHResult(m_decoder.GetLastErrorInfo());
-        }
+		if (!m_decoder.Initialize(m_decodeDevice.GetDevice(), config, m_decodeDevice.GetImmediateContextGate()))
+		{
+			return ToDecoderHResult(m_decoder.GetLastErrorInfo());
+		}
 
         return S_OK;
     }
@@ -729,9 +698,9 @@ namespace HoloLink
             }
         }
 
-        // 디코더의 CUDA 자원을 먼저 정리하고 엔진 객체와 게이트는 유지한다.
-        m_decoder.Destroy();
-        m_decodeEngine.Shutdown();
+		// CUDA 연동 자원과 디코더 콜백이 정리될 때까지 장치와 게이트를 유지한다.
+		m_decoder.Destroy();
+		ShutdownSessionDevice(m_decodeDevice);
     }
 
     bool ClientSession::OnStreamInfo(const Protocol::StreamInfo& info) noexcept
