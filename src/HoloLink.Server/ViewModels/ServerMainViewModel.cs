@@ -16,7 +16,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
     private const int InvalidFrameSize = unchecked((int)0x88982F51);
 
     private readonly Action<StreamSettings> _startSharing;
-    private readonly Func<Task> _stopCaptureAsync;
+    private readonly Func<Task> _stopSharingAsync;
 
     private ServerCaptureState _captureState = ServerCaptureState.Idle;
 
@@ -40,14 +40,14 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
     public ServerMainViewModel(
         Action<StreamSettings> startSharing,
-        Func<Task> stopCaptureAsync,
+        Func<Task> stopSharingAsync,
         Action<string> copyText)
     {
         _startSharing = startSharing
             ?? throw new ArgumentNullException(nameof(startSharing));
 
-        _stopCaptureAsync = stopCaptureAsync
-            ?? throw new ArgumentNullException(nameof(stopCaptureAsync));
+        _stopSharingAsync = stopSharingAsync
+            ?? throw new ArgumentNullException(nameof(stopSharingAsync));
 
         _copyText = copyText ?? throw new ArgumentNullException(nameof(copyText));
         ApplySettingsCommand = new RelayCommand(() => TryApplySettings(), () => CanEditSettings && HasChanges);
@@ -460,7 +460,7 @@ public sealed class ServerMainViewModel : INotifyPropertyChanged
 
         if (_captureState == ServerCaptureState.Running)
         {
-            await _stopCaptureAsync();
+            await _stopSharingAsync();
 
             return;
         }

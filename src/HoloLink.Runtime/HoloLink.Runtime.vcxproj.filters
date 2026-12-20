@@ -18,6 +18,9 @@
     <ClInclude Include="HoloLinkRuntimeApi.h">
       <Filter>Common</Filter>
     </ClInclude>
+    <ClInclude Include="SessionSupport.h">
+      <Filter>Common</Filter>
+    </ClInclude>
     <ClInclude Include="SessionDevice.h">
       <Filter>Common</Filter>
     </ClInclude>

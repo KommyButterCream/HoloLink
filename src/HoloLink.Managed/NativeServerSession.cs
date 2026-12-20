@@ -108,18 +108,6 @@ public sealed class NativeServerSession : IDisposable
         _window = 0;
     }
 
-    public void StartCapture(uint outputIndex, uint targetFps)
-    {
-        VerifyAccessAndLifetime();
-
-        int result = NativeMethods.ServerStartCapture(
-            _handle,
-            outputIndex,
-            targetFps);
-
-        ThrowIfFailed(result, "캡처 시작 요청");
-    }
-
     public unsafe IReadOnlyList<ServerDisplay> GetDisplays()
     {
         VerifyAccessAndLifetime();
@@ -284,13 +272,13 @@ public sealed class NativeServerSession : IDisposable
         return clientCount;
     }
 
-    public void StopCapture()
+    public void StopSharing()
     {
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.ServerStopCapture(_handle);
+        int result = NativeMethods.ServerStopSharing(_handle);
 
-        ThrowIfFailed(result, "캡처 정지 요청");
+        ThrowIfFailed(result, "화면 공유 중지 요청");
     }
 
     public ServerCaptureState ProcessCaptureEvent()

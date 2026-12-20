@@ -76,13 +76,6 @@ public sealed class NativeVideoHost : HwndHost
     public event EventHandler? CaptureStateChanged;
     public event Action<IReadOnlyList<ServerActivity>, uint>? ActivitiesReceived;
 
-    public void StartCapture(uint outputIndex = 0, uint targetFps = 60)
-    {
-        VerifyAccess();
-        GetServer().StartCapture(outputIndex, targetFps);
-        SetCaptureState(ServerCaptureState.Starting, 0);
-    }
-
     public IReadOnlyList<ConnectedDevice> GetConnectedDevices()
     {
         VerifyAccess();
@@ -110,7 +103,7 @@ public sealed class NativeVideoHost : HwndHost
         SetCaptureState(ServerCaptureState.Starting, 0);
     }
 
-    public Task StopCaptureAsync()
+    public Task StopSharingAsync()
     {
         VerifyAccess();
 
@@ -124,7 +117,7 @@ public sealed class NativeVideoHost : HwndHost
             return Task.CompletedTask;
         }
 
-        _server.StopCapture();
+        _server.StopSharing();
 
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         _stopCompletion = completion;

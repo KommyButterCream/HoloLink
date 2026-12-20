@@ -155,6 +155,7 @@
     <ClInclude Include="ClientSession.h" />
     <ClInclude Include="FrameAssembler.h" />
     <ClInclude Include="HoloLinkRuntimeApi.h" />
+    <ClInclude Include="SessionSupport.h" />
     <ClInclude Include="SessionDevice.h" />
     <ClCompile Include="HoloLinkRuntimeApi.cpp" />
     <ClInclude Include="ServerSession.h" />

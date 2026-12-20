@@ -6,10 +6,10 @@
 #include <wrl/client.h> // for Microsoft::WRL::ComPtr
 
 #include <algorithm> // for std::copy, std::copy_n
-#include <bit>       // for std::bit_cast
-#include <cstdint>   // for std::uint32_t, std::uint64_t
-#include <cwchar>    // for std::wcsncmp
-#include <vector>    // for std::vector
+#include <bit> // for std::bit_cast
+#include <cstdint> // for std::uint32_t, std::uint64_t
+#include <cwchar> // for std::wcsncmp
+#include <vector> // for std::vector
 
 namespace HoloLink
 {
@@ -67,9 +67,9 @@ namespace HoloLink
 	}
 
 	HRESULT ServerSession::GetDisplays(
-	    HoloLinkDisplayInfo* displays,
-	    std::uint32_t capacity,
-	    std::uint32_t& count) const
+		HoloLinkDisplayInfo* displays,
+		std::uint32_t capacity,
+		std::uint32_t& count) const
 	{
 		// 목록 조회 시 캡처 장치는 생성하지 않고 같은 어댑터만 선택한다.
 		Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
@@ -150,13 +150,15 @@ namespace HoloLink
 		}
 
 		DXGI_OUTPUT_DESC output{};
-		const auto& selected = run.display;
-		if (!run.capture.GetOutputDescription(output) || !output.AttachedToDesktop ||
-		    output.Rotation != DXGI_MODE_ROTATION_IDENTITY ||
-		    std::bit_cast<std::uint64_t>(adapter.AdapterLuid) != selected.adapterLuid ||
-		    output.Monitor != selected.monitor ||
-		    std::wcsncmp(output.DeviceName, selected.deviceName, CCHDEVICENAME) != 0 ||
-		    run.capture.GetOutputWidth() != selected.width || run.capture.GetOutputHeight() != selected.height)
+
+		const auto& selected = run.m_display;
+
+		if (!run.m_capture.GetOutputDescription(output) || !output.AttachedToDesktop ||
+			output.Rotation != DXGI_MODE_ROTATION_IDENTITY ||
+			std::bit_cast<std::uint64_t>(adapter.AdapterLuid) != selected.adapterLuid ||
+			output.Monitor != selected.monitor ||
+			std::wcsncmp(output.DeviceName, selected.deviceName, CCHDEVICENAME) != 0 ||
+			run.m_capture.GetOutputWidth() != selected.width || run.m_capture.GetOutputHeight() != selected.height)
 		{
 			return DXGI_ERROR_ACCESS_LOST;
 		}

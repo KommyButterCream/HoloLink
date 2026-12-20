@@ -53,13 +53,6 @@ internal static partial class NativeMethods
     // 서버 화면 캡처 및 공유 제어
     // =====================================================================
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStartCapture")]
-    [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int ServerStartCapture(
-        nint server,
-        uint outputIndex,
-        uint targetFps);
-
     [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerGetConnectedDevices")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static unsafe partial int ServerGetConnectedDevices(
@@ -90,9 +83,9 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ServerGetClientCount(nint server, out uint clientCount);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStopCapture")]
+    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ServerStopSharing")]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
-    internal static partial int ServerStopCapture(nint server);
+    internal static partial int ServerStopSharing(nint server);
 
     // =====================================================================
     // 서버 캡처 상태 변경 처리

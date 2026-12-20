@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     {
         _settings = settings;
         InitializeComponent();
-        _viewModel = new ServerMainViewModel(StartSharing, StopCaptureAsync, Clipboard.SetText);
+        _viewModel = new ServerMainViewModel(StartSharing, StopSharingAsync, Clipboard.SetText);
         _viewModel.SettingsApplied += SaveSharing;
         _settings.Initialize(this, _viewModel.History);
         RestoreSettings();
@@ -257,9 +257,9 @@ public partial class MainWindow : Window
             settings.BitrateMbps));
     }
 
-    private Task StopCaptureAsync()
+    private Task StopSharingAsync()
     {
-        return _videoHost?.StopCaptureAsync() ?? Task.CompletedTask;
+        return _videoHost?.StopSharingAsync() ?? Task.CompletedTask;
     }
 
     private void ReleaseVideoHost()
@@ -316,7 +316,7 @@ public partial class MainWindow : Window
             await System.Windows.Threading.Dispatcher.Yield(
                 System.Windows.Threading.DispatcherPriority.Background);
 
-            await StopCaptureAsync();
+            await StopSharingAsync();
             ReleaseVideoHost();
             _settings.SavePlacement(this);
             _closeCompleted = true;
