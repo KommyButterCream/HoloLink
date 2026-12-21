@@ -63,6 +63,11 @@ namespace HoloLink
 		[[nodiscard]] bool ConsumeKeyFrameRequest() noexcept;
 		void SetKeyFrameRequestCallback(std::function<void()> callback);
 
+		using InputEventCallback = std::function<void(IOCPNetwork::ConnectionId, Protocol::InputEvent)>;
+
+		// 서버 시작 전에 등록한다. 서로 다른 연결의 콜백은 동시에 실행될 수 있다.
+		void SetInputEventCallback(InputEventCallback callback);
+
 		void SetActivityQueue(ServerActivityQueue& queue) noexcept
 		{
 			m_activities = &queue;
@@ -117,6 +122,7 @@ namespace HoloLink
 		void RecordActivity(const Client& client, HoloLinkActivityKind kind) const noexcept;
 		void OnConnected(IOCPNetwork::ClientSession& session);
 		void OnDisconnected(IOCPNetwork::ClientSession& session, IOCPNetwork::DisconnectInfo info);
+		void OnInputEvent(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet);
 		void OnStreamControl(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet, bool ready);
 
 		// =====================================================================
@@ -153,6 +159,7 @@ namespace HoloLink
 		// 실행 중에는 변경하지 않는 Runtime 알림 콜백
 		std::function<void()> m_keyFrameRequestCallback;
 		std::function<void()> m_clientCountChangedCallback;
+		InputEventCallback m_inputEventCallback;
 		ServerActivityQueue* m_activities = nullptr; // 시작 전에 설정하며 상위 세션이 소유한다.
 
 		// =====================================================================

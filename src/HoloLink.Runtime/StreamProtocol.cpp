@@ -9,7 +9,7 @@
 #include <bit> // for std::endian
 #include <concepts> // for std::unsigned_integral
 #include <cstddef> // for std::byte, std::size_t
-#include <cstdint> // for std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <cstring> // for std::memcpy
 #include <span> // for std::span
 #include <string_view> // for std::string_view
@@ -198,6 +198,59 @@ namespace HoloLink::Protocol
 		}
 
 		epoch = result;
+
+		return true;
+	}
+
+	bool IsValidInputEvent(const InputEvent& input) noexcept
+	{
+		// 실제 공유 해상도와 세대의 일치 여부는 서버에서 확인한다.
+		return input.m_epoch != InvalidEpoch && input.m_type == InputType::MouseMove && input.m_x < MaxWidth &&
+		       input.m_y < MaxHeight;
+	}
+
+	std::size_t GetInputEventSize(InputType type) noexcept
+	{
+		return type == InputType::MouseMove ? MouseMoveBytes : 0;
+	}
+
+	bool WriteInputEvent(std::span<std::byte> destination, const InputEvent& input) noexcept
+	{
+		if (!IsValidInputEvent(input) || destination.size() != GetInputEventSize(input.m_type))
+		{
+			return false;
+		}
+
+		return WriteUnsigned(destination, input.m_epoch) &&
+		       WriteUnsigned(destination, static_cast<std::uint8_t>(input.m_type)) &&
+		       WriteUnsigned(destination, input.m_x) &&
+		       WriteUnsigned(destination, input.m_y) &&
+		       destination.empty();
+	}
+
+	bool ReadInputEvent(std::span<const std::byte> source, InputEvent& input) noexcept
+	{
+		// ReadUnsigned가 읽은 만큼 source를 줄이므로 원래 길이를 보관한다.
+		const auto payloadBytes = source.size();
+		InputEvent result{};
+		std::uint8_t type = 0;
+
+		if (!ReadUnsigned(source, result.m_epoch) || !ReadUnsigned(source, type))
+		{
+			return false;
+		}
+
+		result.m_type = static_cast<InputType>(type);
+		if (payloadBytes != GetInputEventSize(result.m_type) ||
+			!ReadUnsigned(source, result.m_x) ||
+			!ReadUnsigned(source, result.m_y) ||
+			!source.empty() ||
+			!IsValidInputEvent(result))
+		{
+			return false;
+		}
+
+		input = result;
 
 		return true;
 	}

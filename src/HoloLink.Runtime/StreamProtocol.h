@@ -3,7 +3,7 @@
 #include "IOCPNetwork/IOCPNetwork/PacketTypes.h"
 
 #include <cstddef> // for std::byte, std::size_t
-#include <cstdint> // for std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <span> // for std::span
 #include <string_view> // for std::string_view
 
@@ -13,16 +13,22 @@ namespace HoloLink::Protocol
 	// 프로토콜 버전 / 패킷 식별자
 	// =====================================================================
 
-	// v4부터 StreamReady에 UTF-8 기기 이름을 포함한다.
-	inline constexpr std::uint16_t Version = 4;
+	// v5부터 클라이언트의 원격 입력 패킷을 지원한다.
+	inline constexpr std::uint16_t Version = 5;
 	inline constexpr IOCPNetwork::PacketId StreamInfoId = 1000;
 	inline constexpr IOCPNetwork::PacketId StreamReadyId = 1001;
 	inline constexpr IOCPNetwork::PacketId FrameChunkId = 1002;
 	inline constexpr IOCPNetwork::PacketId RequestKeyFrameId = 1003;
+	inline constexpr IOCPNetwork::PacketId InputEventId = 1004;
 
 	enum class VideoCodec : std::uint16_t
 	{
 		H264 = 1
+	};
+
+	enum class InputType : std::uint8_t
+	{
+		MouseMove = 1
 	};
 
 	inline constexpr std::uint64_t InvalidEpoch = 0;
@@ -45,6 +51,11 @@ namespace HoloLink::Protocol
 	inline constexpr std::size_t MaxDeviceNameBytes = 64;
 	inline constexpr std::size_t StreamReadyHeaderBytes = StreamEpochBytes + sizeof(std::uint16_t);
 	inline constexpr std::size_t MaxStreamReadyBytes = StreamReadyHeaderBytes + MaxDeviceNameBytes;
+
+	// 모든 입력 패킷은 공유 세대와 입력 종류를 먼저 기록한다.
+	inline constexpr std::size_t InputEventHeaderBytes = StreamEpochBytes + sizeof(std::uint8_t);
+	inline constexpr std::size_t MouseMoveBytes = InputEventHeaderBytes + sizeof(std::uint16_t) * 2;
+
 	inline constexpr std::size_t FrameChunkHeaderBytes = 32;
 	inline constexpr std::size_t MaxWirePacketBytes = 32 * 1024;
 	inline constexpr std::size_t MaxPayloadBytes = MaxWirePacketBytes - IOCPNetwork::PacketHeaderSize;
@@ -54,11 +65,13 @@ namespace HoloLink::Protocol
 	static_assert(IOCPNetwork::IsServicePacketId(StreamReadyId));
 	static_assert(IOCPNetwork::IsServicePacketId(RequestKeyFrameId));
 	static_assert(IOCPNetwork::IsServicePacketId(FrameChunkId));
+	static_assert(IOCPNetwork::IsServicePacketId(InputEventId));
 	static_assert(MaxWirePacketBytes <= IOCPNetwork::MaxPacketSize);
 	static_assert(MaxWirePacketBytes > IOCPNetwork::PacketHeaderSize);
 	static_assert(MaxPayloadBytes > FrameChunkHeaderBytes);
 	static_assert(StreamInfoBytes <= MaxPayloadBytes);
 	static_assert(MaxStreamReadyBytes <= MaxPayloadBytes);
+	static_assert(MouseMoveBytes <= MaxPayloadBytes);
 
 	// =====================================================================
 	// 스트림 정보 / 송신 프레임
@@ -84,6 +97,20 @@ namespace HoloLink::Protocol
 
 		// 수신 측에서만 계산한다. 송신 헤더에 포함하지 않는다.
 		bool m_discontinuity = false;
+	};
+
+	// =====================================================================
+	// 원격 입력 이벤트
+	// =====================================================================
+
+	struct InputEvent
+	{
+		std::uint64_t m_epoch = InvalidEpoch;
+		InputType m_type{};
+
+		// 공유 영상의 왼쪽 위를 원점으로 하는 원본 픽셀 좌표다.
+		std::uint16_t m_x = 0;
+		std::uint16_t m_y = 0;
 	};
 
 	// =====================================================================
@@ -137,6 +164,18 @@ namespace HoloLink::Protocol
 	[[nodiscard]] bool WriteStreamEpoch(std::span<std::byte> destination, std::uint64_t epoch) noexcept;
 
 	[[nodiscard]] bool ReadStreamEpoch(std::span<const std::byte> source, std::uint64_t& epoch) noexcept;
+
+	// =====================================================================
+	// 원격 입력 이벤트 검증 및 직렬화
+	// =====================================================================
+
+	[[nodiscard]] bool IsValidInputEvent(const InputEvent& input) noexcept;
+
+	[[nodiscard]] std::size_t GetInputEventSize(InputType type) noexcept;
+
+	[[nodiscard]] bool WriteInputEvent(std::span<std::byte> destination, const InputEvent& input) noexcept;
+
+	[[nodiscard]] bool ReadInputEvent(std::span<const std::byte> source, InputEvent& input) noexcept;
 
 	// =====================================================================
 	// 영상 프레임 분할 및 직렬화

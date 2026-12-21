@@ -60,6 +60,9 @@ namespace HoloLink
 		// 스트림 정보를 승인한 후 Stop 전까지 제어 스레드에서 호출한다.
 		[[nodiscard]] bool RequestKeyFrame(std::uint64_t epoch) noexcept;
 
+		// 연결 완료 후 Stop 전까지 제어 스레드에서 호출한다. 성공은 송신 접수를 뜻한다.
+		[[nodiscard]] bool SendInputEvent(const Protocol::InputEvent& input) noexcept;
+
 		// 스트림 정보 승인 후에만 조회한다. 연결 ID는 다음 연결 전까지 바뀌지 않는다.
 		[[nodiscard]] bool TryGetRoundTripTime(std::chrono::microseconds& elapsed) const noexcept;
 

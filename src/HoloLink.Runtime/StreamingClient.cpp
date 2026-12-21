@@ -181,6 +181,30 @@ namespace HoloLink
 		return SendStreamControl(Protocol::RequestKeyFrameId, epoch);
 	}
 
+	bool StreamingClient::SendInputEvent(const Protocol::InputEvent& input) noexcept
+	{
+		const auto payloadBytes = Protocol::GetInputEventSize(input.m_type);
+		if (payloadBytes == 0)
+		{
+			return false;
+		}
+
+		// 송신 풀에 본문을 직접 기록한다.
+		auto writerResult = m_client.CreatePacketWriter(Protocol::InputEventId, payloadBytes);
+		if (!writerResult || !Protocol::WriteInputEvent(writerResult.writer.GetWritablePayload(), input))
+		{
+			return false;
+		}
+
+		auto packetResult = writerResult.writer.Finish(payloadBytes);
+		if (!packetResult)
+		{
+			return false;
+		}
+
+		return m_client.Send(m_connectionId, std::move(packetResult.packet)) == IOCPNetwork::SendResult::Queued;
+	}
+
 	bool StreamingClient::TryGetRoundTripTime(std::chrono::microseconds& elapsed) const noexcept
 	{
 		return m_client.TryGetRoundTripTime(m_connectionId, elapsed);

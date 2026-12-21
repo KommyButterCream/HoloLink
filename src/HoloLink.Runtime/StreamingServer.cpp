@@ -42,6 +42,23 @@ namespace HoloLink
 			throw std::runtime_error("Failed to register streaming server connection events.");
 		}
 
+		const auto inputResult = m_server.RegisterPacketHandler(
+			Protocol::InputEventId,
+			[this](IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet)
+			{
+				OnInputEvent(session, std::move(packet));
+			});
+
+		if (inputResult == IOCPNetwork::HandlerRegistrationResult::NoMemory)
+		{
+			throw std::bad_alloc{};
+		}
+
+		if (inputResult != IOCPNetwork::HandlerRegistrationResult::Registered)
+		{
+			throw std::runtime_error("Failed to register input event handler.");
+		}
+
 		// 두 제어 패킷의 세대 검사와 IDR 요청 처리를 공유한다.
 		for (const auto id : { Protocol::StreamReadyId, Protocol::RequestKeyFrameId })
 		{
@@ -333,6 +350,11 @@ namespace HoloLink
 		m_keyFrameRequestCallback = std::move(callback);
 	}
 
+	void StreamingServer::SetInputEventCallback(InputEventCallback callback)
+	{
+		m_inputEventCallback = std::move(callback);
+	}
+
 	void StreamingServer::SetClientCountChangedCallback(std::function<void()> callback)
 	{
 		// 서버 시작 전에 접속자 수 변경 알림을 등록한다.
@@ -588,6 +610,38 @@ namespace HoloLink
 		if (countChanged && m_clientCountChangedCallback)
 		{
 			m_clientCountChangedCallback();
+		}
+	}
+
+	void StreamingServer::OnInputEvent(IOCPNetwork::ClientSession& session, IOCPNetwork::Packet packet)
+	{
+		const auto id = session.GetConnectionId();
+
+		Protocol::InputEvent input{};
+
+		if (!Protocol::ReadInputEvent(packet.View().payload, input) ||
+			input.m_epoch != m_streamInfo.m_epoch ||
+			input.m_x >= m_streamInfo.m_width ||
+			input.m_y >= m_streamInfo.m_height)
+		{
+			DisconnectClient(id, HoloLinkActivityKind::ProtocolError);
+
+			return;
+		}
+
+		{
+			std::lock_guard<std::mutex> lock(m_clientsMutex);
+			const auto client = FindClientLocked(id);
+			if (client == m_clients.end() || client->m_state != ClientState::Streaming)
+			{
+				return;
+			}
+		}
+
+		// 외부 콜백은 연결 목록 잠금을 해제한 뒤 호출한다.
+		if (m_inputEventCallback)
+		{
+			m_inputEventCallback(id, input);
 		}
 	}
 
