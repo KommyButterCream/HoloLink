@@ -10,7 +10,10 @@ public sealed class FullScreenWindow(Window window)
 {
     // 창에서 한 번 변경하면 Workspace와 영상 테두리도 같은 상태를 상속한다.
     public static readonly DependencyProperty IsFullScreenProperty =
-        DependencyProperty.RegisterAttached("IsFullScreen", typeof(bool), typeof(FullScreenWindow),
+        DependencyProperty.RegisterAttached(
+            "IsFullScreen",
+            typeof(bool),
+            typeof(FullScreenWindow),
             new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.Inherits));
 
     public static bool GetIsFullScreen(DependencyObject target) =>
@@ -34,6 +37,7 @@ public sealed class FullScreenWindow(Window window)
         const uint nearest = 2;
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         _previous = new NativePlacement { Length = Marshal.SizeOf<NativePlacement>() };
+
         if (!GetMonitorInfoW(MonitorFromWindow(hwnd, nearest), ref info) ||
             !GetWindowPlacement(hwnd, ref _previous))
         {
@@ -45,8 +49,15 @@ public sealed class FullScreenWindow(Window window)
         SetIsFullScreen(window, true);
         var bounds = info.Monitor;
         const uint keepZOrder = 0x0004;
-        if (!SetWindowPos(hwnd, 0, bounds.Left, bounds.Top,
-                bounds.Right - bounds.Left, bounds.Bottom - bounds.Top, keepZOrder))
+
+        if (!SetWindowPos(
+            hwnd,
+            0,
+            bounds.Left,
+            bounds.Top,
+            bounds.Right - bounds.Left,
+            bounds.Bottom - bounds.Top,
+            keepZOrder))
         {
             var error = new Win32Exception(Marshal.GetLastWin32Error());
             Exit();
@@ -62,6 +73,7 @@ public sealed class FullScreenWindow(Window window)
         }
 
         SetIsFullScreen(window, false);
+
         if (!SetWindowPlacement(new WindowInteropHelper(window).Handle, in _previous))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error());

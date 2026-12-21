@@ -18,6 +18,7 @@ public partial class TitleBar : UserControl
     private void OnToggleMaximize(object sender, RoutedEventArgs e)
     {
         var window = Window.GetWindow(this);
+
         if (window.WindowState == WindowState.Maximized)
         {
             SystemCommands.RestoreWindow(window);

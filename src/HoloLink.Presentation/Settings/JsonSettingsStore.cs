@@ -19,6 +19,7 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
         root ??= Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "HoloLink");
         _path = Path.Combine(root, Value.IsServer ? "Server" : "Client", "settings.json");
         _backup = _path + ".bak";
+
         try
         {
             Value = Read(_path) ?? Read(_backup) ?? new T();
@@ -43,7 +44,9 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
         {
             using var stream = File.OpenRead(path);
             using var document = JsonDocument.Parse(stream);
+
             var root = document.RootElement;
+
             if (root.ValueKind != JsonValueKind.Object)
             {
                 throw new JsonException();
@@ -57,10 +60,12 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
 
             var result = new T();
             result.Load(root);
+
             if (path == _backup)
             {
                 Notice = "백업에서 설정을 복구했습니다.";
             }
+
             return result;
         }
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
@@ -70,6 +75,7 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
         catch (JsonException)
         {
             Notice = "설정 파일이 손상되어 기본값을 사용합니다.";
+
             return null;
         }
     }
@@ -85,6 +91,7 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
         // 지우기 요청이 실패한 경우 다음 저장에서도 이전 설정을 백업하지 않는다.
         _discardBackup |= discardBackup;
         string temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -95,6 +102,7 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
             }
 
             using var gate = new Mutex(false, "Local\\HoloLink.Settings." + typeof(T).Name);
+
             try
             {
                 if (!gate.WaitOne(250))
@@ -111,6 +119,7 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
             {
                 // 손상된 원본이나 사용자가 지운 주소가 정상 백업을 덮어쓰지 않게 한다.
                 var current = Read(_path);
+
                 if (File.Exists(_path))
                 {
                     File.Replace(temp, _path, current is null || _discardBackup ? null : _backup);
@@ -132,6 +141,7 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
             }
 
             Notice = null;
+
             return true;
         }
         catch (UnsupportedVersionException)
@@ -145,12 +155,16 @@ public sealed class JsonSettingsStore<T> where T : AppSettings, new()
         }
         finally
         {
-            try { File.Delete(temp); }
+            try
+            {
+                File.Delete(temp);
+            }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
                 System.Diagnostics.Trace.TraceWarning("임시 설정 파일을 정리하지 못했습니다.");
             }
         }
+
         return false;
     }
 }

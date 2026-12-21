@@ -19,6 +19,7 @@ internal unsafe struct NativeServerActivity
             var bytes = new ReadOnlySpan<byte>(name, 65);
             string label = Encoding.UTF8.GetString(bytes[..bytes.IndexOf((byte)0)]);
             string address = $"{Address[0]}.{Address[1]}.{Address[2]}.{Address[3]}";
+
             if (string.IsNullOrWhiteSpace(label))
             {
                 label = Port == 0 ? "알 수 없는 기기" : address;

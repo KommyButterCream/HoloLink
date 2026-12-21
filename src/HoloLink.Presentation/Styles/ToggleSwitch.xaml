@@ -40,7 +40,7 @@
                                     </Ellipse.RenderTransform>
                                 </Ellipse>
                             </Border>
-                            <Path Style="{DynamicResource IconStyle}" Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                            <Path Style="{DynamicResource IconStyle}" Data="{TemplateBinding Tag}"
                                   Stroke="{DynamicResource SecondaryTextBrush}" Margin="0,0,12,0"/>
                             <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" Style="{DynamicResource BodyTextStyle}"
                                        VerticalAlignment="Center"/>

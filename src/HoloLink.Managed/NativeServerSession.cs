@@ -16,22 +16,22 @@ public enum ServerCaptureState : uint
 // 생성한 UI 스레드에서 사용하고 부모 HWND가 파괴되기 전에 Dispose한다.
 public sealed class NativeServerSession : IDisposable
 {
-    private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
+    private readonly int _ownerThreadId = Environment.CurrentManagedThreadId; // 생성 스레드 관리
 
-    private readonly AutoResetEvent _changed = new(false);
-    private readonly RegisteredWaitHandle _registration;
-    public event EventHandler? CaptureEvent;
+    private readonly AutoResetEvent _changed = new(false); // Windows Event 관리
+    private readonly RegisteredWaitHandle _registration; // 이벤트 대기 등록 관리
+    public event EventHandler? CaptureEvent; // C# 상위 계층에 상태 변경 통보
 
-    private nint _handle;
-    private nint _window;
+    private nint _handle; // C++ ServerSession 핸들
+    private nint _window; // ImageView HWND
 
     public NativeServerSession(nint parent, int width, int height)
     {
-        RuntimeCompatibility.EnsureCompatible();
-
-        // 대기 스레드는 UI에 알림만 전달하고 세션 API를 호출하지 않는다.
         try
         {
+            RuntimeCompatibility.EnsureCompatible();
+
+            // 대기 스레드는 UI에 알림만 전달하고 세션 API를 호출하지 않는다.
             _registration = ThreadPool.RegisterWaitForSingleObject(
                 _changed, (_, _) => CaptureEvent?.Invoke(this, EventArgs.Empty),
                 null, Timeout.Infinite, false);
@@ -39,7 +39,7 @@ public sealed class NativeServerSession : IDisposable
             int result = NativeMethods.ServerCreate(
                 parent, _changed.SafeWaitHandle, width, height, out _handle, out _window);
 
-            ThrowIfFailed(result, "미리보기 생성");
+            ThrowIfFailed(result, "서버 세션 생성");
         }
         catch
         {
@@ -66,7 +66,7 @@ public sealed class NativeServerSession : IDisposable
 
         int queryResult = NativeMethods.ServerGetLastResult(_handle, out int result);
 
-        ThrowIfFailed(queryResult, "미리보기 상태 조회");
+        ThrowIfFailed(queryResult, "공유 오류 조회");
 
         return result;
     }
@@ -98,24 +98,26 @@ public sealed class NativeServerSession : IDisposable
 
         VerifyAccessAndLifetime();
 
-        int result = NativeMethods.ServerDestroy(_handle);
+        // 네이티브 세션이 빌린 이벤트는 Destroy가 성공한 뒤 해제한다.
+        ThrowIfFailed(NativeMethods.ServerDestroy(_handle), "서버 세션 해제");
 
-        ThrowIfFailed(result, "미리보기 해제");
-
-        _registration.Unregister(null);
-        _changed.Dispose();
         _handle = 0;
         _window = 0;
+        _registration.Unregister(null);
+        CaptureEvent = null;
+        _changed.Dispose();
     }
 
     public unsafe IReadOnlyList<ServerDisplay> GetDisplays()
     {
         VerifyAccessAndLifetime();
 
+        // 0x8007007A는 Win32의 ERROR_INSUFFICIENT_BUFFER를 HRESULT로 변환한 값
         const int insufficientBuffer = unchecked((int)0x8007007A);
         int result = NativeMethods.ServerGetDisplays(_handle, null, 0, out uint count);
         ThrowIfFailed(result, "디스플레이 수 조회");
 
+        // 모니터의 연결 상태가 변경될 수 있기 때문에 최대 3회 반복
         for (int attempt = 0; attempt < 3; ++attempt)
         {
             if (count == 0)
@@ -162,7 +164,8 @@ public sealed class NativeServerSession : IDisposable
                 nameof(settings));
         }
 
-        if (settings.Port == 0 || settings.TargetFps is < 1 or > 240 ||
+        if (settings.Port == 0 || 
+            settings.TargetFps is < 1 or > 240 ||
             settings.BitrateMbps is < 4 or > 100)
         {
             throw new ArgumentOutOfRangeException(nameof(settings), "포트, FPS 또는 비트레이트 범위를 확인해 주세요.");
@@ -190,6 +193,7 @@ public sealed class NativeServerSession : IDisposable
     {
         VerifyAccessAndLifetime();
 
+        // 0x8007007A는 Win32의 ERROR_INSUFFICIENT_BUFFER를 HRESULT로 변환한 값
         // 현재 서버의 최대 연결 수까지는 한 번의 호출로 조회한다.
         const int insufficientBuffer = unchecked((int)0x8007007A);
         NativeConnectedDevice* buffer = stackalloc NativeConnectedDevice[8];
@@ -197,8 +201,12 @@ public sealed class NativeServerSession : IDisposable
         if (result != insufficientBuffer)
         {
             ThrowIfFailed(result, "연결된 기기 조회");
+
             return ConvertDevices(new ReadOnlySpan<NativeConnectedDevice>(buffer, checked((int)count)));
         }
+
+        // 현재 접속 수 ≤ 8 -> stackalloc 사용
+        // 현재 접속 수 > 8 -> 필요한 크기의 Managed 배열 생성 후 재조회
 
         // 향후 서버 연결 한도가 늘어나면 필요한 크기로 다시 조회한다.
         for (int attempt = 0; attempt < 3; ++attempt)
@@ -208,9 +216,11 @@ public sealed class NativeServerSession : IDisposable
             {
                 result = NativeMethods.ServerGetConnectedDevices(_handle, devices, (uint)expanded.Length, out count);
             }
+
             if (result != insufficientBuffer)
             {
                 ThrowIfFailed(result, "연결된 기기 조회");
+
                 return ConvertDevices(expanded.AsSpan(0, checked((int)count)));
             }
         }
@@ -230,16 +240,20 @@ public sealed class NativeServerSession : IDisposable
         {
             items[i] = devices[i].ToManaged();
         }
+
         return items;
     }
 
     public unsafe ServerActivity[] DrainActivities(out uint dropped)
     {
         VerifyAccessAndLifetime();
+
         const int capacity = 64;
         NativeServerActivity* buffer = stackalloc NativeServerActivity[capacity];
         int result = NativeMethods.ServerDrainActivities(_handle, buffer, capacity, out uint count, out dropped);
+       
         ThrowIfFailed(result, "활동 기록 조회");
+      
         if (count == 0)
         {
             return [];
@@ -250,14 +264,17 @@ public sealed class NativeServerSession : IDisposable
         {
             entries[i] = buffer[i].ToManaged();
         }
+     
         return entries;
     }
 
     public bool DisconnectDevice(DeviceConnectionId id)
     {
         VerifyAccessAndLifetime();
+      
         int result = NativeMethods.ServerDisconnectDevice(_handle, id.Epoch, id.Index, id.Generation);
         ThrowIfFailed(result, "기기 연결 해제");
+      
         return result == 0;
     }
 
@@ -296,16 +313,13 @@ public sealed class NativeServerSession : IDisposable
 
     private void VerifyAccessAndLifetime()
     {
-        if (Environment.CurrentManagedThreadId != _ownerThreadId)
+        if (_ownerThreadId != Environment.CurrentManagedThreadId)
         {
             throw new InvalidOperationException(
-              "미리보기는 생성한 UI 스레드에서만 사용할 수 있습니다.");
+                "서버 세션은 생성한 UI 스레드에서 호출해야 합니다.");
         }
 
-        if (_handle == 0)
-        {
-            throw new ObjectDisposedException(nameof(NativeServerSession));
-        }
+        ObjectDisposedException.ThrowIf(_handle == 0, this);
     }
 
     private static void ThrowIfFailed(int result, string operation)
@@ -313,9 +327,7 @@ public sealed class NativeServerSession : IDisposable
         // HRESULT는 음수일 때 실패이며 원래 코드를 예외에 유지한다.
         if (result < 0)
         {
-            throw new COMException(
-                $"{operation}에 실패했습니다. HRESULT: 0x{result:X8}",
-                result);
+            throw new COMException($"{operation} 실패 (0x{result:X8})", result);
         }
     }
 }

@@ -378,6 +378,7 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerProcessCaptureEve
 	HoloLinkServerHandle server,
 	HoloLinkCaptureState* state) noexcept
 {
+	// C++에서 이벤트가 발생하면 현재 공유 상태를 확인하고 종료에 필요한 후처리를 수행
 	// 처리 결과와 UI에 표시할 상태를 분리해 반환한다.
 	if (state == nullptr)
 	{
@@ -454,6 +455,7 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientProcessConnection
 	HoloLinkClientHandle client,
 	HoloLinkConnectionState* state) noexcept
 {
+	// C++에서 발생한 연결 상태 변경 이벤트를 C# UI에서 확인하고 처리
 	// 현재 연결 상태를 조회하고 종료된 제어 스레드를 정리한다.
 	if (state == nullptr)
 	{

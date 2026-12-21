@@ -40,6 +40,7 @@ public sealed class ThemeService
 
         // 공통 크기와 스타일은 유지하고 이 서비스가 등록한 색상 사전만 교체한다.
         var dictionaries = app.Resources.MergedDictionaries;
+
         if (_palette is null)
         {
             dictionaries.Add(next);

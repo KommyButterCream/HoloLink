@@ -42,10 +42,12 @@ public abstract class AppSettings
         General.RememberWindowPlacement = general.Flag("rememberWindowPlacement", true);
         General.ConfirmExit = general.Flag("confirmExit", true);
         Appearance.Theme = root.Field("appearance").Text("theme") == "Light" ? AppTheme.Light : AppTheme.Dark;
+
         if (General.RememberWindowPlacement)
         {
             Window = WindowPlacement.Read(root.Field("window"));
         }
+
         LoadSession(root);
     }
 
@@ -55,7 +57,9 @@ public abstract class AppSettings
 public static class SettingsFields
 {
     public static JsonElement Field(this JsonElement parent, string key) =>
-        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(key, out var item) ? item : default;
+        parent.ValueKind == JsonValueKind.Object && parent.TryGetProperty(key, out var item)
+            ? item
+            : default;
 
     public static string? Text(this JsonElement parent, string key) =>
         parent.Field(key) is { ValueKind: JsonValueKind.String } item ? item.GetString() : null;
@@ -68,7 +72,9 @@ public static class SettingsFields
     };
 
     public static int? Number(this JsonElement parent, string key) =>
-        parent.Field(key) is { ValueKind: JsonValueKind.Number } item && item.TryGetInt32(out int value) ? value : null;
+        parent.Field(key) is { ValueKind: JsonValueKind.Number } item && item.TryGetInt32(out int value)
+            ? value
+            : null;
 
     public static ushort Port(this JsonElement parent) =>
         parent.Number("port") is int port and > 0 and <= 65535 ? (ushort)port : (ushort)9000;
@@ -76,7 +82,10 @@ public static class SettingsFields
     public static string Address(this JsonElement parent, string key, bool allowAny)
     {
         var text = parent.Text(key);
+
         return IPAddress.TryParse(text, out var ip) && ip.AddressFamily == AddressFamily.InterNetwork &&
-            ip.ToString() == text && (allowAny || !ip.Equals(IPAddress.Any)) ? text : "127.0.0.1";
+            ip.ToString() == text && (allowAny || !ip.Equals(IPAddress.Any))
+            ? text
+            : "127.0.0.1";
     }
 }

@@ -20,7 +20,9 @@ public partial class App : Application
             return;
         }
 
+        // UI 테마 적용
         var settings = new SettingsSession<ServerSettings>(Theme);
+
         MainWindow = new MainWindow(settings);
         MainWindow.Show();
     }

@@ -20,16 +20,19 @@ public sealed class SettingsSession<T> where T : AppSettings, new()
     {
         _store = new(root);
         _theme = theme;
+
         theme.Apply(Value.Appearance.Theme);
     }
 
     public void Initialize(Window owner, ActivityHistory history)
     {
         _history = history;
+
         if (_store.Notice is { } notice)
         {
             history.Add(ActivitySeverity.Warning, notice);
         }
+
         WindowPlacement.Attach(owner, Value.Window);
     }
 
@@ -52,10 +55,14 @@ public sealed class SettingsSession<T> where T : AppSettings, new()
             {
                 _history?.Add(ActivitySeverity.Warning, message);
             }
+
             _lastError = _store.Notice;
+
             return _lastError;
         }
+
         _lastError = null;
+
         return null;
     }
 
@@ -69,6 +76,7 @@ public sealed class SettingsSession<T> where T : AppSettings, new()
             placement != Value.Window && placement != _placementAtReset)
         {
             Value.Window = placement;
+
             Save();
         }
     }

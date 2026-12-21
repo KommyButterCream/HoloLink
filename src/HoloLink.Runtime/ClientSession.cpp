@@ -138,6 +138,7 @@ namespace HoloLink
 			return HRESULT_FROM_WIN32(ERROR_BUSY);
 		}
 
+		// 이전 연결 정리
 		FinishConnection();
 
 		const HRESULT renderResult = GetRenderResult();
@@ -221,6 +222,7 @@ namespace HoloLink
 
 		if (state == HoloLinkConnectionState::Idle || state == HoloLinkConnectionState::Faulted)
 		{
+			// 이전 연결 정리
 			FinishConnection();
 
 			// 연결하지 않은 상태에서도 ImageView의 렌더 오류가 발생할 수 있다.
@@ -309,6 +311,7 @@ namespace HoloLink
 
 	void ClientSession::FinishConnection()
 	{
+		// 이전 연결 정리
 		// 종료 알림보다 재연결이 먼저 와도 이전 연결의 마지막 화면을 한 번만 지운다.
 		if (!m_worker.joinable())
 		{

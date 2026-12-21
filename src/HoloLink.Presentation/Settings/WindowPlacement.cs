@@ -19,6 +19,7 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         {
             return null;
         }
+
         return new(x, y, w, h, item.Flag("maximized", false));
     }
 
@@ -31,6 +32,7 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         var placement = new NativePlacement { Length = Marshal.SizeOf<NativePlacement>() };
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         var monitor = MonitorFromWindow(hwnd, 2);
+
         if (FullScreenWindow.GetIsFullScreen(window) || !GetWindowPlacement(hwnd, ref placement) ||
             !GetMonitorInfoW(monitor, ref info))
         {
@@ -40,12 +42,14 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         // 최대화·최소화 중에도 일반 창의 작업 영역 좌표를 사용한다.
         var rect = placement.NormalPosition;
         double scale = Scale(monitor);
-        return new(rect.Left + info.Work.Left - info.Monitor.Left,
+
+        return new(
+            rect.Left + info.Work.Left - info.Monitor.Left,
             rect.Top + info.Work.Top - info.Monitor.Top,
             (int)Math.Round((rect.Right - rect.Left) / scale),
             (int)Math.Round((rect.Bottom - rect.Top) / scale),
             window.WindowState == WindowState.Maximized ||
-            (window.WindowState == WindowState.Minimized && (placement.Flags & 2) != 0));
+                (window.WindowState == WindowState.Minimized && (placement.Flags & 2) != 0));
     }
 
     internal static void LimitDialogHeight(Window dialog, Window target)
@@ -53,6 +57,7 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         // 설정 창이 작업 영역보다 길어지면 제목은 고정하고 본문만 스크롤한다.
         var monitor = MonitorFromWindow(new WindowInteropHelper(target).Handle, 2);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+
         if (GetMonitorInfoW(monitor, ref info))
         {
             dialog.MaxHeight = Math.Floor((info.Work.Bottom - info.Work.Top) / Scale(monitor));
@@ -72,6 +77,7 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         window.SourceInitialized += (_, _) =>
         {
             var hwnd = new WindowInteropHelper(window).Handle;
+
             void Update()
             {
                 if (window.WindowState != WindowState.Minimized && !FullScreenWindow.GetIsFullScreen(window))
@@ -90,6 +96,7 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
     private static void UpdateLimits(Window window, nint monitor, bool initial)
     {
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+
         if (!GetMonitorInfoW(monitor, ref info))
         {
             return;
@@ -101,10 +108,12 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         double height = Math.Floor((work.Bottom - work.Top) / scale);
         double minWidth = Math.Min(width, (double)Application.Current.FindResource("MainWindowMinWidth"));
         double minHeight = Math.Min(height, (double)Application.Current.FindResource("MainWindowMinHeight"));
+
         if (!Equals(window.Resources["MainWindowMinWidth"], minWidth))
         {
             window.Resources["MainWindowMinWidth"] = minWidth;
         }
+
         if (!Equals(window.Resources["MainWindowMinHeight"], minHeight))
         {
             window.Resources["MainWindowMinHeight"] = minHeight;
@@ -117,8 +126,11 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         }
         else if (window.WindowState == WindowState.Normal)
         {
-            if (window.Width > width) window.Width = width;
-            if (window.Height > height) window.Height = height;
+            if (window.Width > width)
+                window.Width = width;
+
+            if (window.Height > height)
+                window.Height = height;
         }
     }
 
@@ -128,10 +140,12 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         var monitor = MonitorFromRect(bounds, 0);
         var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
         bool center = monitor == 0;
+
         if (center)
         {
             monitor = MonitorFromRect(bounds, 1);
         }
+
         if (!GetMonitorInfoW(monitor, ref info))
         {
             return;
@@ -139,8 +153,12 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
 
         var work = info.Work;
         double scale = Scale(monitor);
-        int width = (int)Math.Round(Math.Max(window.MinWidth * scale, Math.Min(Width * scale, work.Right - work.Left)));
-        int height = (int)Math.Round(Math.Max(window.MinHeight * scale, Math.Min(Height * scale, work.Bottom - work.Top)));
+        int width = (int)Math.Round(Math.Max(
+            window.MinWidth * scale,
+            Math.Min(Width * scale, work.Right - work.Left)));
+        int height = (int)Math.Round(Math.Max(
+            window.MinHeight * scale,
+            Math.Min(Height * scale, work.Bottom - work.Top)));
         int x = center ? work.Left + (work.Right - work.Left - width) / 2 : Left;
         int y = center ? work.Top + (work.Bottom - work.Top - height) / 2 : Top;
         x = Math.Clamp(x, work.Left, Math.Max(work.Left, work.Right - width));
@@ -150,7 +168,9 @@ public sealed record WindowPlacement(int Left, int Top, int Width, int Height, b
         window.SourceInitialized += (_, _) =>
         {
             const uint keepOrderAndFocus = 0x0004 | 0x0010;
-            if (SetWindowPos(new WindowInteropHelper(window).Handle, 0, x, y, width, height, keepOrderAndFocus) && Maximized)
+
+            if (SetWindowPos(new WindowInteropHelper(window).Handle, 0, x, y, width, height, keepOrderAndFocus) &&
+                Maximized)
             {
                 window.WindowState = WindowState.Maximized;
             }

@@ -9,7 +9,9 @@ public static class RuntimeStartup
     {
         try
         {
+            // 메인 윈도우를 생성하기 전에 Native DLL을 사용할 수 있는지 먼저 확인
             RuntimeCompatibility.EnsureCompatible();
+
             return true;
         }
         catch (Exception error) when (
@@ -25,6 +27,7 @@ public static class RuntimeStartup
                 "HoloLink 시작 오류",
                 MessageBoxButton.OK,
                 MessageBoxImage.Error);
+
             return false;
         }
     }

@@ -15,14 +15,14 @@ public enum ClientConnectionState : uint
 
 public sealed class NativeClientSession : IDisposable
 {
-    private readonly int _ownerThreadId = Environment.CurrentManagedThreadId;
-    private readonly AutoResetEvent _changed = new(false);
-    private readonly RegisteredWaitHandle _registration;
+    private readonly int _ownerThreadId = Environment.CurrentManagedThreadId; // 생성 스레드 관리
+    private readonly AutoResetEvent _changed = new(false); // Windows Event 관리
+    private readonly RegisteredWaitHandle _registration; // 이벤트 대기 등록 관리
 
-    private nint _handle;
-    private nint _window;
+    private nint _handle; // C++ ClientSession 핸들
+    private nint _window; // ImageView HWND
 
-    public event EventHandler? ConnectionEvent;
+    public event EventHandler? ConnectionEvent; // C# 이벤트
 
     public NativeClientSession(nint parent, int width, int height)
     {
@@ -118,6 +118,7 @@ public sealed class NativeClientSession : IDisposable
         // 연결 상태 알림과 통계 조회 사이에 연결이 종료될 수 있다.
         if (result == S_FALSE)
         {
+            // 통계 정보가 없으면 null 반환
             return null;
         }
 
@@ -145,7 +146,9 @@ public sealed class NativeClientSession : IDisposable
     public SessionError GetErrorInfo()
     {
         VerifyAccessAndLifetime();
+
         ThrowIfFailed(NativeMethods.ClientGetErrorInfo(_handle, out var info), "세션 오류 조회");
+
         return info.Copy();
     }
 

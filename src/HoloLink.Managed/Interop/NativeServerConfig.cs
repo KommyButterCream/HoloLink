@@ -25,6 +25,7 @@ internal unsafe struct NativeDisplayInfo
         {
             var buffer = new ReadOnlySpan<char>(name, DeviceNameLength);
             int end = buffer.IndexOf('\0');
+
             return new string(end < 0 ? buffer : buffer[..end]);
         }
     }

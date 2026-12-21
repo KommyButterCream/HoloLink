@@ -19,7 +19,14 @@ internal static class DwmNativeMethods
     internal static extern bool SetWindowPlacement(nint hwnd, in NativePlacement placement);
 
     [DllImport("user32.dll", SetLastError = true)]
-    internal static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
+    internal static extern bool SetWindowPos(
+        nint hwnd,
+        nint insertAfter,
+        int x,
+        int y,
+        int width,
+        int height,
+        uint flags);
 
     [DllImport("user32.dll")]
     internal static extern nint MonitorFromRect(in Rect rect, uint flags);

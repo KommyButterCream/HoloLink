@@ -3,6 +3,7 @@
     xmlns:controls="clr-namespace:HoloLink.Presentation.Controls"
     xmlns:interop="clr-namespace:HoloLink.Presentation.Interop"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    
     <ResourceDictionary.MergedDictionaries>
         <ResourceDictionary Source="Dimensions.xaml"/>
         <ResourceDictionary Source="Typography.xaml"/>
@@ -72,6 +73,7 @@
             </Trigger>
         </Style.Triggers>
     </Style>
+    
     <Style x:Key="DetailsWindowStyle" TargetType="Window" BasedOn="{StaticResource MainWindowStyle}">
         <Setter Property="interop:WindowBackdrop.RoundCorners" Value="True"/>
         <Setter Property="ShowInTaskbar" Value="False"/>
@@ -97,7 +99,7 @@
                                         WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="닫기">
                                     <Path Data="{StaticResource CloseIcon}" Style="{StaticResource IconStyle}"/>
                                 </Button>
-                                <Path Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                <Path Data="{TemplateBinding Tag}"
                                       Style="{StaticResource IconStyle}" Margin="0,0,10,0"/>
                                 <TextBlock Text="{TemplateBinding Title}" VerticalAlignment="Center"
                                            Style="{StaticResource SectionTitleTextStyle}"/>

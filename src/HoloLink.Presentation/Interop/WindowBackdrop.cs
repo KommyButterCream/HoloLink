@@ -20,7 +20,7 @@ public static class WindowBackdrop
     // 테마 리소스가 교체되면 이미 열린 창도 같은 경로로 DWM 설정을 갱신한다.
     public static readonly DependencyProperty ThemeProperty =
         DependencyProperty.RegisterAttached(
-        "Theme", 
+        "Theme",
         typeof(AppTheme?),
         typeof(WindowBackdrop),
         new PropertyMetadata(null, OnThemeChanged));
@@ -69,6 +69,7 @@ public static class WindowBackdrop
     {
         var hwnd = new WindowInteropHelper(window).Handle;
         bool mica = false;
+
         if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
         {
             int dark = GetTheme(window) == AppTheme.Dark ? 1 : 0;
@@ -83,7 +84,11 @@ public static class WindowBackdrop
 
             if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22621) && !SystemParameters.HighContrast)
             {
-                mica = DwmSetWindowAttribute(hwnd, WindowAttribute.SystemBackdropType, MainWindowBackdrop, sizeof(int)) >= 0;
+                mica = DwmSetWindowAttribute(
+                    hwnd,
+                    WindowAttribute.SystemBackdropType,
+                    MainWindowBackdrop,
+                    sizeof(int)) >= 0;
             }
         }
 
@@ -102,12 +107,14 @@ public static class WindowBackdrop
     {
         var window = (Window)sender!;
         Thickness padding = default;
+
         if (window.WindowState == WindowState.Maximized)
         {
             // 최대화 시 작업 영역 밖으로 넘어간 프레임만큼만 콘텐츠를 안쪽으로 옮긴다.
             var hwnd = new WindowInteropHelper(window).Handle;
             const uint nearest = 2;
             var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+
             if (hwnd != 0 && GetMonitorInfoW(MonitorFromWindow(hwnd, nearest), ref info)
                 && GetWindowRect(hwnd, out var rect))
             {

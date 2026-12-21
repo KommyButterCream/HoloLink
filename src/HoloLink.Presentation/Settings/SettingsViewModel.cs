@@ -3,10 +3,15 @@ using HoloLink.Presentation.Services;
 
 namespace HoloLink.Presentation.Settings;
 
-public sealed class SettingsViewModel(AppSettings settings, ThemeService theme, Func<bool, string?> save, Action reset)
+public sealed class SettingsViewModel(
+    AppSettings settings,
+    ThemeService theme,
+    Func<bool, string?> save,
+    Action reset)
     : INotifyPropertyChanged
 {
     public event PropertyChangedEventHandler? PropertyChanged;
+
     public bool IsServer => settings.IsServer;
     public string ExitLabel => IsServer ? "공유 중 종료 확인" : "연결 중 종료 확인";
     public string Section => IsServer ? "화면 공유" : "서버 연결";
@@ -16,19 +21,29 @@ public sealed class SettingsViewModel(AppSettings settings, ThemeService theme, 
     public bool Dark
     {
         get => settings.Appearance.Theme == AppTheme.Dark;
-        set { if (value && !Dark) ApplyTheme(AppTheme.Dark); }
+        set
+        {
+            if (value && !Dark)
+                ApplyTheme(AppTheme.Dark);
+        }
     }
 
     public bool Light
     {
         get => !Dark;
-        set { if (value && !Light) ApplyTheme(AppTheme.Light); }
+        set
+        {
+            if (value && !Light)
+                ApplyTheme(AppTheme.Light);
+        }
     }
 
     private void ApplyTheme(AppTheme selected)
     {
         settings.Appearance.Theme = selected;
+
         theme.Apply(selected);
+
         Commit();
     }
 
@@ -37,9 +52,14 @@ public sealed class SettingsViewModel(AppSettings settings, ThemeService theme, 
         get => settings.General.RememberWindowPlacement;
         set
         {
-            if (RememberWindow == value) return;
+            if (RememberWindow == value)
+                return;
+
             settings.General.RememberWindowPlacement = value;
-            if (!value) settings.Window = null;
+
+            if (!value)
+                settings.Window = null;
+
             Commit(!value);
         }
     }
@@ -49,8 +69,11 @@ public sealed class SettingsViewModel(AppSettings settings, ThemeService theme, 
         get => settings.General.ConfirmExit;
         set
         {
-            if (ConfirmExit == value) return;
+            if (ConfirmExit == value)
+                return;
+
             settings.General.ConfirmExit = value;
+
             Commit();
         }
     }
@@ -60,9 +83,14 @@ public sealed class SettingsViewModel(AppSettings settings, ThemeService theme, 
         get => settings.RememberSession;
         set
         {
-            if (RememberSession == value) return;
+            if (RememberSession == value)
+                return;
+
             settings.RememberSession = value;
-            if (!value) settings.ForgetSession();
+
+            if (!value)
+                settings.ForgetSession();
+
             Commit(!value);
         }
     }
@@ -72,8 +100,11 @@ public sealed class SettingsViewModel(AppSettings settings, ThemeService theme, 
         get => settings.AutoFullScreen;
         set
         {
-            if (AutoFullScreen == value) return;
+            if (AutoFullScreen == value)
+                return;
+
             settings.AutoFullScreen = value;
+
             Commit();
         }
     }
@@ -87,14 +118,17 @@ public sealed class SettingsViewModel(AppSettings settings, ThemeService theme, 
         settings.RememberSession = true;
         settings.AutoFullScreen = false;
         settings.ForgetSession();
+
         theme.Apply(AppTheme.Dark);
         reset();
+
         Commit(true);
     }
 
     private void Commit(bool discardBackup = false)
     {
         Error = save(discardBackup);
+
         PropertyChanged?.Invoke(this, new(string.Empty));
     }
 }

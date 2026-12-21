@@ -2,7 +2,6 @@ using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using HoloLink.Managed;
 
-
 namespace HoloLink.Presentation;
 
 public enum VideoHostRole
@@ -27,6 +26,10 @@ public sealed class NativeVideoHost : HwndHost
     }
 
     public event EventHandler? ConnectionChanged;
+
+    //////////////////////////////////
+    // ---------- Client ---------- //
+    //////////////////////////////////
 
     public void Connect(string address, ushort port)
     {
@@ -67,6 +70,9 @@ public sealed class NativeVideoHost : HwndHost
         });
     }
 
+    //////////////////////////////////
+    // ---------- Server ---------- //
+    //////////////////////////////////
 
     private TaskCompletionSource? _stopCompletion;
 
@@ -74,23 +80,27 @@ public sealed class NativeVideoHost : HwndHost
 
     public uint ClientCount { get; private set; }
     public event EventHandler? CaptureStateChanged;
+
     public event Action<IReadOnlyList<ServerActivity>, uint>? ActivitiesReceived;
 
     public IReadOnlyList<ConnectedDevice> GetConnectedDevices()
     {
         VerifyAccess();
+
         return GetServer().GetConnectedDevices();
     }
 
     public bool DisconnectDevice(DeviceConnectionId id)
     {
         VerifyAccess();
+
         return GetServer().DisconnectDevice(id);
     }
 
     public IReadOnlyList<ServerDisplay> GetDisplays()
     {
         VerifyAccess();
+
         return GetServer().GetDisplays();
     }
 
@@ -150,11 +160,14 @@ public sealed class NativeVideoHost : HwndHost
             }
 
             // 연결 수가 이전과 같아도 접속과 종료 기록은 남아 있을 수 있다.
-            if (ActivitiesReceived is { } receive)
+            var receive = ActivitiesReceived;
+
+            if (receive is not null)
             {
                 try
                 {
                     var entries = _server.DrainActivities(out uint dropped);
+
                     if (entries.Length != 0 || dropped != 0)
                     {
                         receive(entries, dropped);
@@ -183,6 +196,10 @@ public sealed class NativeVideoHost : HwndHost
         CaptureStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /////////////////////////////////////////////
+    // ---------- Common & Override ---------- //
+    /////////////////////////////////////////////
+
     protected override HandleRef BuildWindowCore(HandleRef hwndParent)
     {
         // 컨트롤이 Native HWND에 연결될 때 WPF 에서 호출.
@@ -205,20 +222,26 @@ public sealed class NativeVideoHost : HwndHost
                 // 구독 전에 도착한 알림은 창의 Loaded에서 현재 상태를 조회해 보완한다.
                 return new HandleRef(this, _client.WindowHandle);
             }
-
-            // 최초 레이아웃 전에는 임시 크기로 생성, 실제 배치는 WPF에 맡긴다.
-            _server = new NativeServerSession(
+            else if (_role == VideoHostRole.Server)
+            {
+                // 최초 레이아웃 전에는 임시 크기로 생성, 실제 배치는 WPF에 맡긴다.
+                _server = new NativeServerSession(
                 hwndParent.Handle,
                 1,
                 1);
 
-            // ServerSession 에서 변경 사항에 대한 알림을 수신하여 처리하는 이벤트 핸들러 등록
-            _server.CaptureEvent += OnCaptureEvent;
+                // ServerSession 에서 변경 사항에 대한 알림을 수신하여 처리하는 이벤트 핸들러 등록
+                _server.CaptureEvent += OnCaptureEvent;
 
-            // UI 스레드에서 등록 직후의 현재 상태를 한 번 직접 확인
-            OnCaptureEvent(_server, EventArgs.Empty);
+                // UI 스레드에서 등록 직후의 현재 상태를 한 번 직접 확인
+                OnCaptureEvent(_server, EventArgs.Empty);
 
-            return new HandleRef(this, _server.WindowHandle);
+                return new HandleRef(this, _server.WindowHandle);
+            }
+            else
+            {
+                throw new InvalidOperationException("Role 이 선택되지 않았습니다.");
+            }
         }
         catch
         {
@@ -247,6 +270,9 @@ public sealed class NativeVideoHost : HwndHost
         base.Dispose(disposing);
     }
 
+    //////////////////////////////////
+    // ---------- Common ---------- //
+    //////////////////////////////////
     public void FitClientVideo() => GetClient().Fit();
 
     public SessionError GetErrorInfo() =>

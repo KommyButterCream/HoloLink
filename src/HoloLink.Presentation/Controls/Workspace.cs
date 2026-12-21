@@ -33,6 +33,7 @@ public sealed class Workspace : ContentControl
     protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
+
         if (e.Property == FullScreenWindow.IsFullScreenProperty)
         {
             UpdateScale();
@@ -48,9 +49,13 @@ public sealed class Workspace : ContentControl
 
         // 작은 작업 영역에서만 본문 전체를 축소한다. 전체화면 영상은 원래 픽셀 크기를 유지한다.
         var width = (double)Application.Current.FindResource("MainWindowMinWidth");
-        var height = (double)Application.Current.FindResource("MainWindowMinHeight") - (double)FindResource("TitleBarHeight");
-        double scale = FullScreenWindow.GetIsFullScreen(this) ? 1 :
-            Math.Min(1, Math.Min(ActualWidth / width, ActualHeight / height));
+        var height = (double)Application.Current.FindResource("MainWindowMinHeight")
+            - (double)FindResource("TitleBarHeight");
+
+        double scale = FullScreenWindow.GetIsFullScreen(this)
+            ? 1
+            : Math.Min(1, Math.Min(ActualWidth / width, ActualHeight / height));
+
         if (Math.Abs(_layoutRoot.LayoutTransform.Value.M11 - scale) > 0.0001)
         {
             _layoutRoot.LayoutTransform = scale == 1 ? Transform.Identity : new ScaleTransform(scale, scale);

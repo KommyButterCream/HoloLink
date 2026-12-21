@@ -16,4 +16,7 @@ public enum ServerActivityKind : uint
 }
 
 public readonly record struct ServerActivity(
-    DateTimeOffset Timestamp, ServerActivityKind Kind, string DeviceName, string Endpoint);
+    DateTimeOffset Timestamp, 
+    ServerActivityKind Kind, 
+    string DeviceName, 
+    string Endpoint);

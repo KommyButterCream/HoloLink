@@ -24,6 +24,7 @@ internal unsafe struct NativeConnectedDevice
         {
             var bytes = new ReadOnlySpan<byte>(name, 65);
             int length = bytes.IndexOf((byte)0);
+
             return new ConnectedDevice(
                 new DeviceConnectionId(Epoch, Index, Generation),
                 Encoding.UTF8.GetString(bytes[..length]),
