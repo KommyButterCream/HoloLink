@@ -61,6 +61,16 @@ public sealed class NativeVideoHost : HwndHost
 		return GetClient().QueueMouseButton(x, y, button, action);
 	}
 
+	public bool QueueMouseButton(
+		int x,
+		int y,
+		RemoteMouseButton button,
+		RemoteButtonAction action,
+		out bool releaseAllQueued)
+	{
+		return GetClient().QueueMouseButton(x, y, button, action, out releaseAllQueued);
+	}
+
 	public bool QueueMouseWheel(int x, int y, RemoteWheelDirection direction, short delta)
 	{
 		return GetClient().QueueMouseWheel(x, y, direction, delta);

@@ -18,6 +18,9 @@
 #define HOLOLINK_RUNTIME_API __declspec(dllimport)
 #endif
 
+// 버튼 Up 대신 ReleaseAll을 등록한 성공 결과. Managed의 ReleaseAllQueued와 일치시킨다.
+inline constexpr HRESULT HoloLinkReleaseAllQueued = 0x20040001;
+
 enum class HoloLinkErrorSource : std::uint32_t
 {
 	Unknown,

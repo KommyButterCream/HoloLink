@@ -181,7 +181,7 @@ namespace HoloLink
 		// =====================================================================
 
 		[[nodiscard]] HRESULT QueueInput(Protocol::InputEvent input, std::int32_t x, std::int32_t y) noexcept;
-		[[nodiscard]] bool PushInputLocked(const Protocol::InputEvent& input) noexcept;
+		[[nodiscard]] bool PushInputLocked(Protocol::InputEvent& input) noexcept;
 		void ClearInputsLocked() noexcept;
 
 		void FinishConnection();

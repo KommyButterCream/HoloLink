@@ -167,14 +167,22 @@ namespace HoloLink.Client.Input
 					return false;
 				}
 
-				if (!_host.QueueMouseButton(point.X, point.Y, button, RemoteButtonAction.Up))
+				if (!_host.QueueMouseButton(point.X, point.Y, button, RemoteButtonAction.Up, out bool releaseAllQueued))
 				{
 					CancelInput();
 
 					return true;
 				}
 
-				_pressed.Remove(button);
+				if (releaseAllQueued)
+				{
+					// 네이티브 큐에 이미 전체 해제가 등록됐으므로 로컬 상태만 정리한다.
+					_pressed.Clear();
+				}
+				else
+				{
+					_pressed.Remove(button);
+				}
 
 				if (_pressed.Count == 0)
 				{

@@ -103,13 +103,25 @@ public sealed class NativeClientSession : IDisposable
 
 	public bool QueueMouseButton(int x, int y, RemoteMouseButton button, RemoteButtonAction action)
 	{
+		return QueueMouseButton(x, y, button, action, out _);
+	}
+
+	public bool QueueMouseButton(
+		int x,
+		int y,
+		RemoteMouseButton button,
+		RemoteButtonAction action,
+		out bool releaseAllQueued)
+	{
+		const int ReleaseAllQueued = 0x20040001;
 		VerifyAccessAndLifetime();
 
 		int result = NativeMethods.ClientQueueMouseButton(_handle, x, y, (byte)button, (byte)action);
 
 		ThrowIfFailed(result, "마우스 버튼 등록");
+		releaseAllQueued = result == ReleaseAllQueued;
 
-		return result == 0;
+		return result == 0 || releaseAllQueued;
 	}
 
 	public bool QueueMouseWheel(int x, int y, RemoteWheelDirection direction, short delta)

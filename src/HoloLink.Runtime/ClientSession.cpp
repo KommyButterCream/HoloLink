@@ -450,10 +450,10 @@ namespace HoloLink
 
 		m_controlChanged.notify_one();
 
-		return S_OK;
+		return up && input.m_type == Protocol::InputType::ReleaseAll ? HoloLinkReleaseAllQueued : S_OK;
 	}
 
-	bool ClientSession::PushInputLocked(const Protocol::InputEvent& input) noexcept
+	bool ClientSession::PushInputLocked(Protocol::InputEvent& input) noexcept
 	{
 		if (m_inputCount != 0 && input.m_type == Protocol::InputType::MouseMove)
 		{
@@ -479,7 +479,9 @@ namespace HoloLink
 			}
 
 			ClearInputsLocked();
-			m_inputs[0] = { input.m_epoch, Protocol::InputType::ReleaseAll };
+			// 호출자도 실제로 등록된 해제 범위를 확인할 수 있게 한다.
+			input = { input.m_epoch, Protocol::InputType::ReleaseAll };
+			m_inputs[0] = input;
 			m_inputCount = 1;
 
 			return true;
