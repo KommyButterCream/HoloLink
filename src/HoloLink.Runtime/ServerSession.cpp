@@ -2,7 +2,8 @@
 
 #include "SessionDevice.h"
 #include "SessionSupport.h"
-#include "Win32Input.h"
+#include "RemoteInputController.h"
+#include "StreamProtocol.h"
 
 #include <winsock2.h> // for IN_ADDR, AF_INET
 #include <ws2tcpip.h> // for InetPtonA
@@ -133,7 +134,7 @@ namespace HoloLink
 		auto& options = run->m_serverOptions;
 		options.bindAddress = config.bindAddress;
 		options.port = config.port;
-		options.maxConnections = 8;
+		options.maxConnections = RemoteInputController::MaxClients;
 		options.network.maxPacketPoolBytes = 128 * 1024 * 1024;
 		options.network.maxSendPacketSize = Protocol::MaxWirePacketBytes;
 		options.network.maxPendingSendPackets = 1024;
@@ -360,6 +361,7 @@ namespace HoloLink
 		// 다음 IDR 요청을 처리할 수 있는 가장 빠른 시각
 		auto nextAllowed = Clock::time_point::min();
 		auto checkAt = Clock::time_point::min();
+		auto releaseAt = Clock::time_point::max();
 
 		while (m_phase.load() == WorkerPhase::Capturing)
 		{
@@ -372,8 +374,9 @@ namespace HoloLink
 				checkAt = run.m_server.CheckSendBacklog();
 			}
 
-			// 준비 기한, IDR 제출, 적체 점검 중 가장 이른 시각까지 대기한다.
-			const auto deadline = (std::min)((std::min)(readyBy, submitAt), checkAt);
+			// 해제 실패 시에만 재시도 시각을 대기 조건에 포함한다.
+			const auto workAt = (std::min)((std::min)(readyBy, submitAt), checkAt);
+			const auto deadline = (std::min)(workAt, releaseAt);
 
 			{
 				std::unique_lock<std::mutex> lock(m_controlMutex);
@@ -412,6 +415,15 @@ namespace HoloLink
 
 			// 원격 입력은 IDR 요청의 병합 대기 시간과 관계없이 처리한다.
 			ProcessRemoteInput(run);
+
+			if (run.m_remoteInput.RetryReleases())
+			{
+				releaseAt = Clock::time_point::max();
+			}
+			else
+			{
+				releaseAt = Clock::now() + std::chrono::milliseconds(100);
+			}
 
 			// 클라이언트로부터 IDR 요청이 들어 왔거나 아직 예약된 IDR 제출이 있는 경우
 			const auto now = Clock::now();
@@ -458,55 +470,27 @@ namespace HoloLink
 
 	void ServerSession::ProcessRemoteInput(CaptureRun& run)
 	{
-		// 입력이 계속 들어와도 제어 스레드 내의 다른 작업이 지연되지 않도록 처리량을 제한한다.
-		constexpr std::size_t maxBatch = RemoteInputController::Capacity;
+		auto& controller = run.m_remoteInput;
+
+		// 입력이 없어도 연결 종료 알림으로 깨어나면 보유 상태를 정리한다.
+		controller.ReleaseDisconnected(run.m_server);
 
 		RemoteInputController::PendingInput pending{};
 
-		for (std::size_t index = 0; index < maxBatch; ++index)
+		for (std::size_t index = 0; index < RemoteInputController::Capacity; ++index)
 		{
-			if (m_phase.load() != WorkerPhase::Capturing)
+			if (m_phase.load() != WorkerPhase::Capturing || !controller.TryDequeue(pending))
 			{
 				return;
 			}
 
-			if (!run.m_remoteInput.TryDequeue(pending))
+			if (run.m_server.IsClientStreaming(pending.m_id))
 			{
-				return;
-			}
-
-			if (!run.m_server.IsClientStreaming(pending.m_id))
-			{
-				continue;
-			}
-
-			const auto& input = pending.m_event;
-
-			switch (input.m_type)
-			{
-			case Protocol::InputType::MouseMove:
-			{
-				POINT point{};
-
-				if (!Win32Input::TryMapDesktopPoint(run.m_display, input.m_x, input.m_y, point))
-				{
-					continue;
-				}
-
-				if (!Win32Input::MoveMouse(point))
-				{
-					continue;
-				}
-
-				break;
-			}
-
-			default:
-				break;
+				controller.Apply(pending, run.m_display);
 			}
 		}
 
-		// 처리 도중 추가된 입력이 남아 있을 수 있으므로 다음 제어 루프를 깨운다.
+		// 처리하지 못한 입력을 마저 처리하기 위해 깨운다.
 		NotifyControlThread();
 	}
 
@@ -791,6 +775,9 @@ namespace HoloLink
 		// 새로운 프레임 생산과 실행 중인 캡처 콜백을 먼저 종료한다.
 		run.m_capture.StopThread();
 
+		// 제어 루프가 끝났으므로 이후 도착하는 입력은 적용되지 않는다.
+		static_cast<void>(run.m_remoteInput.Shutdown());
+
 		if (run.m_capture.IsFaulted())
 		{
 			RecordCaptureError({ run.m_capture.GetLastCaptureError() });
@@ -800,6 +787,11 @@ namespace HoloLink
 		ShutdownEncoder(run);
 
 		const auto result = run.m_server.Stop();
+
+		if (!run.m_remoteInput.RetryReleases())
+		{
+			RecordCaptureError({ E_FAIL });
+		}
 
 		if (result == IOCPNetwork::StopResult::InvalidCallContext)
 		{

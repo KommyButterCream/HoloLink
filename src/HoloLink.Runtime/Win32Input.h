@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HoloLinkRuntimeApi.h"
+#include "StreamProtocol.h"
 
 #include <Windows.h> // for POINT
 
@@ -18,4 +19,10 @@ namespace HoloLink::Win32Input
 
 	// 서버 데스크톱 좌표를 가상 화면의 절대 좌표로 변환하여 마우스를 이동한다.
 	[[nodiscard]] bool MoveMouse(POINT point) noexcept;
+
+	// 버튼과 휠은 해당 좌표로 이동한 직후 같은 호출에서 처리한다.
+	[[nodiscard]] bool SendMouseAt(POINT point, const Protocol::InputEvent& input) noexcept;
+
+	// 연결 정리 시 마지막으로 보유한 버튼만 현재 위치에서 해제한다.
+	[[nodiscard]] bool ReleaseMouseButton(Protocol::MouseButton button) noexcept;
 }

@@ -3,7 +3,7 @@
 #include "IOCPNetwork/IOCPNetwork/PacketTypes.h"
 
 #include <cstddef> // for std::byte, std::size_t
-#include <cstdint> // for std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::int16_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <span> // for std::span
 #include <string_view> // for std::string_view
 
@@ -13,8 +13,8 @@ namespace HoloLink::Protocol
 	// 프로토콜 버전 / 패킷 식별자
 	// =====================================================================
 
-	// v5부터 클라이언트의 원격 입력 패킷을 지원한다.
-	inline constexpr std::uint16_t Version = 5;
+	// v6부터 버튼, 휠, 연결별 입력 해제를 지원한다.
+	inline constexpr std::uint16_t Version = 6;
 	inline constexpr IOCPNetwork::PacketId StreamInfoId = 1000;
 	inline constexpr IOCPNetwork::PacketId StreamReadyId = 1001;
 	inline constexpr IOCPNetwork::PacketId FrameChunkId = 1002;
@@ -28,7 +28,31 @@ namespace HoloLink::Protocol
 
 	enum class InputType : std::uint8_t
 	{
-		MouseMove = 1
+		MouseMove = 1,
+		MouseButton = 2,
+		MouseWheel = 3,
+		ReleaseAll = 4
+	};
+
+	enum class MouseButton : std::uint8_t
+	{
+		Left = 1,
+		Right,
+		Middle,
+		X1,
+		X2
+	};
+
+	enum class ButtonAction : std::uint8_t
+	{
+		Down = 1,
+		Up
+	};
+
+	enum class WheelDirection : std::uint8_t
+	{
+		Vertical = 1,
+		Horizontal
 	};
 
 	inline constexpr std::uint64_t InvalidEpoch = 0;
@@ -55,6 +79,9 @@ namespace HoloLink::Protocol
 	// 모든 입력 패킷은 공유 세대와 입력 종류를 먼저 기록한다.
 	inline constexpr std::size_t InputEventHeaderBytes = StreamEpochBytes + sizeof(std::uint8_t);
 	inline constexpr std::size_t MouseMoveBytes = InputEventHeaderBytes + sizeof(std::uint16_t) * 2;
+	inline constexpr std::size_t MouseButtonBytes = MouseMoveBytes + 2 * sizeof(std::uint8_t);
+	inline constexpr std::size_t MouseWheelBytes = MouseMoveBytes + sizeof(std::uint8_t) + sizeof(std::int16_t);
+	inline constexpr std::size_t ReleaseAllBytes = InputEventHeaderBytes;
 
 	inline constexpr std::size_t FrameChunkHeaderBytes = 32;
 	inline constexpr std::size_t MaxWirePacketBytes = 32 * 1024;
@@ -72,6 +99,9 @@ namespace HoloLink::Protocol
 	static_assert(StreamInfoBytes <= MaxPayloadBytes);
 	static_assert(MaxStreamReadyBytes <= MaxPayloadBytes);
 	static_assert(MouseMoveBytes <= MaxPayloadBytes);
+	static_assert(MouseButtonBytes <= MaxPayloadBytes);
+	static_assert(MouseWheelBytes <= MaxPayloadBytes);
+	static_assert(ReleaseAllBytes <= MaxPayloadBytes);
 
 	// =====================================================================
 	// 스트림 정보 / 송신 프레임
@@ -111,6 +141,11 @@ namespace HoloLink::Protocol
 		// 공유 영상의 왼쪽 위를 원점으로 하는 원본 픽셀 좌표다.
 		std::uint16_t m_x = 0;
 		std::uint16_t m_y = 0;
+
+		MouseButton m_button{};
+		ButtonAction m_action{};
+		WheelDirection m_direction{};
+		std::int16_t m_delta = 0;
 	};
 
 	// =====================================================================

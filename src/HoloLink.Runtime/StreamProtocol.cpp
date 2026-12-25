@@ -6,10 +6,10 @@
 #include <Windows.h>
 
 #include <algorithm> // for std::min
-#include <bit> // for std::endian
+#include <bit> // for std::bit_cast, std::endian
 #include <concepts> // for std::unsigned_integral
 #include <cstddef> // for std::byte, std::size_t
-#include <cstdint> // for std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::int16_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <cstring> // for std::memcpy
 #include <span> // for std::span
 #include <string_view> // for std::string_view
@@ -204,14 +204,51 @@ namespace HoloLink::Protocol
 
 	bool IsValidInputEvent(const InputEvent& input) noexcept
 	{
-		// 실제 공유 해상도와 세대의 일치 여부는 서버에서 확인한다.
-		return input.m_epoch != InvalidEpoch && input.m_type == InputType::MouseMove && input.m_x < MaxWidth &&
-		       input.m_y < MaxHeight;
+		if (input.m_epoch == InvalidEpoch)
+		{
+			return false;
+		}
+
+		if (input.m_type == InputType::ReleaseAll)
+		{
+			return true;
+		}
+
+		if (input.m_x >= MaxWidth || input.m_y >= MaxHeight)
+		{
+			return false;
+		}
+
+		switch (input.m_type)
+		{
+		case InputType::MouseMove:
+			return true;
+		case InputType::MouseButton:
+			return input.m_button >= MouseButton::Left && input.m_button <= MouseButton::X2 &&
+			       (input.m_action == ButtonAction::Down || input.m_action == ButtonAction::Up);
+		case InputType::MouseWheel:
+			return input.m_delta != 0 &&
+			       (input.m_direction == WheelDirection::Vertical || input.m_direction == WheelDirection::Horizontal);
+		default:
+			return false;
+		}
 	}
 
 	std::size_t GetInputEventSize(InputType type) noexcept
 	{
-		return type == InputType::MouseMove ? MouseMoveBytes : 0;
+		switch (type)
+		{
+		case InputType::MouseMove:
+			return MouseMoveBytes;
+		case InputType::MouseButton:
+			return MouseButtonBytes;
+		case InputType::MouseWheel:
+			return MouseWheelBytes;
+		case InputType::ReleaseAll:
+			return ReleaseAllBytes;
+		default:
+			return 0;
+		}
 	}
 
 	bool WriteInputEvent(std::span<std::byte> destination, const InputEvent& input) noexcept
@@ -221,19 +258,42 @@ namespace HoloLink::Protocol
 			return false;
 		}
 
-		return WriteUnsigned(destination, input.m_epoch) &&
-		       WriteUnsigned(destination, static_cast<std::uint8_t>(input.m_type)) &&
-		       WriteUnsigned(destination, input.m_x) &&
-		       WriteUnsigned(destination, input.m_y) &&
-		       destination.empty();
+		if (!WriteUnsigned(destination, input.m_epoch) ||
+		    !WriteUnsigned(destination, static_cast<std::uint8_t>(input.m_type)))
+		{
+			return false;
+		}
+
+		if (input.m_type == InputType::ReleaseAll)
+		{
+			return destination.empty();
+		}
+
+		if (!WriteUnsigned(destination, input.m_x) || !WriteUnsigned(destination, input.m_y))
+		{
+			return false;
+		}
+
+		switch (input.m_type)
+		{
+		case InputType::MouseMove:
+			return destination.empty();
+		case InputType::MouseButton:
+			return WriteUnsigned(destination, static_cast<std::uint8_t>(input.m_button)) &&
+			       WriteUnsigned(destination, static_cast<std::uint8_t>(input.m_action)) && destination.empty();
+		case InputType::MouseWheel:
+			return WriteUnsigned(destination, static_cast<std::uint8_t>(input.m_direction)) &&
+			       WriteUnsigned(destination, std::bit_cast<std::uint16_t>(input.m_delta)) && destination.empty();
+		default:
+			return false;
+		}
 	}
 
 	bool ReadInputEvent(std::span<const std::byte> source, InputEvent& input) noexcept
 	{
-		// ReadUnsigned가 읽은 만큼 source를 줄이므로 원래 길이를 보관한다.
 		const auto payloadBytes = source.size();
 		InputEvent result{};
-		std::uint8_t type = 0;
+		std::uint8_t type{};
 
 		if (!ReadUnsigned(source, result.m_epoch) || !ReadUnsigned(source, type))
 		{
@@ -241,11 +301,46 @@ namespace HoloLink::Protocol
 		}
 
 		result.m_type = static_cast<InputType>(type);
-		if (payloadBytes != GetInputEventSize(result.m_type) ||
-			!ReadUnsigned(source, result.m_x) ||
-			!ReadUnsigned(source, result.m_y) ||
-			!source.empty() ||
-			!IsValidInputEvent(result))
+
+		if (payloadBytes != GetInputEventSize(result.m_type))
+		{
+			return false;
+		}
+
+		if (result.m_type != InputType::ReleaseAll &&
+		    (!ReadUnsigned(source, result.m_x) || !ReadUnsigned(source, result.m_y)))
+		{
+			return false;
+		}
+
+		if (result.m_type == InputType::MouseButton)
+		{
+			std::uint8_t button{};
+			std::uint8_t action{};
+
+			if (!ReadUnsigned(source, button) || !ReadUnsigned(source, action))
+			{
+				return false;
+			}
+
+			result.m_button = static_cast<MouseButton>(button);
+			result.m_action = static_cast<ButtonAction>(action);
+		}
+		else if (result.m_type == InputType::MouseWheel)
+		{
+			std::uint8_t direction{};
+			std::uint16_t delta{};
+
+			if (!ReadUnsigned(source, direction) || !ReadUnsigned(source, delta))
+			{
+				return false;
+			}
+
+			result.m_direction = static_cast<WheelDirection>(direction);
+			result.m_delta = std::bit_cast<std::int16_t>(delta);
+		}
+
+		if (!source.empty() || !IsValidInputEvent(result))
 		{
 			return false;
 		}

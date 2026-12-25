@@ -808,6 +808,7 @@ namespace HoloLink
 		std::lock_guard<std::mutex> lock(m_controlMutex);
 		// ImageView는 연결 간에 재사용하므로 현재 누적값부터 새 구간을 시작한다.
 		m_statistics = {};
+		m_pendingMouseMove.reset();
 		m_statistics.m_snapshot.m_stream = info;
 		m_statistics.m_startedAt = std::chrono::steady_clock::now();
 		m_statistics.m_presentedAtStart = m_viewer.GetPresentedFrameCount();
@@ -1230,6 +1231,7 @@ namespace HoloLink
 		{
 			std::lock_guard<std::mutex> lock(m_controlMutex);
 			m_statistics = {};
+			m_pendingMouseMove.reset();
 		}
 
 		// 네트워크와 렌더링 오류를 함께 확인하고 최종 연결 상태를 결정한다.
