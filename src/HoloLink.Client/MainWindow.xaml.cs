@@ -47,12 +47,18 @@ public partial class MainWindow : Window
         DataContext = _viewModel;
         Loaded += OnLoaded;
         Activated += (_, _) => ExitPopup.IsOpen = _fullScreen.IsActive;
-        Deactivated += (_, _) => ExitPopup.IsOpen = false;
+		Deactivated += (_, _) =>
+		{
+			_inputRouter?.CancelInput();
+			ExitPopup.IsOpen = false;
+		};
     }
 
     private void RestoreSettings()
     {
-        _resetPending = _viewModel.HasActiveConnection;
+		_inputRouter?.CancelInput();
+		_resetPending = _viewModel.HasActiveConnection;
+
         if (!_resetPending)
         {
             _viewModel.ServerAddress = _settings.Value.Connection.ServerAddress;
@@ -191,9 +197,25 @@ public partial class MainWindow : Window
     private void OnThreadMessage(ref MSG message, ref bool handled)
     {
         // 영상 HWND에 포커스가 있어도 WPF로 전달되기 전 같은 UI 스레드에서 처리한다.
-        const int keyDown = 0x0100;
-        if (handled || !IsActive || _isClosing || message.message != keyDown ||
-            Keyboard.Modifiers != ModifierKeys.None)
+		if (handled)
+		{
+			return;
+		}
+
+		// 자식 HWND 대상 휠은 MessageHook이 처리한다. 여기서는 부모 창 대상으로 한정한다.
+		if (message.message is 0x020A or 0x020E)
+		{
+			if (message.hwnd == new WindowInteropHelper(this).Handle &&
+				_inputRouter?.TryForwardWheel(message.message, message.wParam, message.lParam) == true)
+			{
+				handled = true;
+			}
+
+			return;
+		}
+
+		const int keyDown = 0x0100;
+		if (!IsActive || _isClosing || message.message != keyDown || Keyboard.Modifiers != ModifierKeys.None)
         {
             return;
         }
@@ -231,8 +253,9 @@ public partial class MainWindow : Window
             }
             else
             {
-                ExitPopup.IsOpen = false;
-                _fullScreen.Exit();
+				_inputRouter?.CancelInput();
+				ExitPopup.IsOpen = false;
+				_fullScreen.Exit();
             }
         }
         catch (Exception error)
@@ -243,7 +266,8 @@ public partial class MainWindow : Window
 
 	private bool CanForwardInput()
 	{
-		return !_isClosing &&
+		return _disconnectCompletion is null &&
+			!_isClosing &&
 			!_confirmingClose &&
 			!_resetPending &&
 			IsActive &&
@@ -251,6 +275,7 @@ public partial class MainWindow : Window
 			_viewModel.ConnectionState == ClientConnectionState.Connected &&
 			ExitPopup.Child?.IsMouseOver != true;
 	}
+
 	private void OnFitClick(object sender, RoutedEventArgs e)
     {
         try
@@ -294,7 +319,8 @@ public partial class MainWindow : Window
 
         try
         {
-            _videoHost.Disconnect();
+			_inputRouter?.CancelInput();
+			_videoHost.Disconnect();
 
             // 이미 종료된 경우 새 이벤트가 오지 않으므로 현재 상태도 확인한다.
             RefreshConnectionState();
@@ -342,7 +368,13 @@ public partial class MainWindow : Window
         int renderResult = state == ClientConnectionState.Faulted ? _videoHost.GetRenderResult() : 0;
         var previous = _viewModel.ConnectionState;
         var error = state == ClientConnectionState.Faulted ? _videoHost.GetErrorInfo() : default;
-        _viewModel.UpdateConnectionState(state, result, renderResult, error);
+		if (state != ClientConnectionState.Connected)
+		{
+			_inputRouter?.CancelInput();
+		}
+
+		_viewModel.UpdateConnectionState(state, result, renderResult, error);
+
         if (previous != state && state == ClientConnectionState.Connected && !_isClosing)
         {
             // 첫 화면이 복사된 연결만 기억한다. 반복 알림으로 전체화면에 다시 진입하지 않는다.
@@ -418,7 +450,8 @@ public partial class MainWindow : Window
             return;
         }
 
-        _confirmingClose = true;
+		_inputRouter?.CancelInput();
+		_confirmingClose = true;
         try
         {
             if (!_settings.CanClose(this, _viewModel.HasActiveConnection, "원격 화면 연결을 종료할까요?"))
