@@ -125,6 +125,18 @@ internal static partial class NativeMethods
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
 	internal static partial int ClientQueueMouseMove(nint client, int x, int y);
 
+	[LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientQueueMouseButton")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int ClientQueueMouseButton(nint client, int x, int y, byte button, byte action);
+
+	[LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientQueueMouseWheel")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int ClientQueueMouseWheel(nint client, int x, int y, byte direction, short delta);
+
+	[LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientQueueReleaseAll")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int ClientQueueReleaseAll(nint client);
+
 	// =====================================================================
 	// 클라이언트 연결 제어
 	// =====================================================================

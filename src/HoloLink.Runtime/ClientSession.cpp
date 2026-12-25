@@ -2,19 +2,20 @@
 
 #include "SessionDevice.h"
 #include "SessionSupport.h"
+#include "StreamProtocol.h"
+
+#include <Windows.h> // for RECT, HWND, GetClientRect, HRESULT_FROM_WIN32, ERROR_CONNECTION_ABORTED
 
 #include <algorithm> // for std::min
 #include <array> // for std::array
 #include <chrono> // for std::chrono::steady_clock, std::chrono::duration, std::chrono::microseconds, std::chrono::milliseconds, std::chrono::seconds
-#include <cstdint> // for std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::int16_t, std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <exception> // for std::terminate
 #include <mutex> // for std::lock_guard, std::mutex, std::unique_lock
 #include <new> // for std::bad_alloc
 #include <optional> // for std::optional, std::nullopt
 #include <thread> // for std::jthread
 #include <utility> // for std::move
-
-#include <Windows.h> // for RECT, GetClientRect
 
 #pragma comment(lib, "User32.lib")
 
@@ -27,6 +28,39 @@ namespace HoloLink
 		constexpr auto RecoveryTimeout = std::chrono::seconds(3);
 		constexpr auto RetryInterval = std::chrono::milliseconds(500);
 		constexpr std::uint32_t MaxRetries = 3;
+
+		bool TryMapInputPoint(
+		    const RECT& bounds,
+		    const Protocol::StreamInfo& stream,
+		    std::int32_t x,
+		    std::int32_t y,
+		    Protocol::InputEvent& input) noexcept
+		{
+			const double width = bounds.right - bounds.left;
+			const double height = bounds.bottom - bounds.top;
+
+			if (width <= 0 || height <= 0 || !Protocol::IsValidFrameSize(stream.m_width, stream.m_height))
+			{
+				return false;
+			}
+
+			// Camera::Fit과 같은 배율과 여백을 사용한다.
+			const double scale = (std::min)(width / stream.m_width, height / stream.m_height);
+			const double offsetX = (width - stream.m_width * scale) * 0.5;
+			const double offsetY = (height - stream.m_height * scale) * 0.5;
+			const double sourceX = (x + 0.5 - offsetX) / scale;
+			const double sourceY = (y + 0.5 - offsetY) / scale;
+
+			if (sourceX < 0 || sourceY < 0 || sourceX >= stream.m_width || sourceY >= stream.m_height)
+			{
+				return false;
+			}
+
+			input.m_x = static_cast<std::uint16_t>(sourceX);
+			input.m_y = static_cast<std::uint16_t>(sourceY);
+
+			return true;
+		}
 	}
 
 	ClientSession::~ClientSession() noexcept
@@ -106,76 +140,46 @@ namespace HoloLink
 
 	HRESULT ClientSession::QueueMouseMove(std::int32_t x, std::int32_t y) noexcept
 	{
-		// 영상 창의 픽셀 좌표를 원본 영상 좌표로 변환하여 송신을 예약한다.
+		Protocol::InputEvent input{};
+		input.m_type = Protocol::InputType::MouseMove;
 
-		if (m_state.load() != HoloLinkConnectionState::Connected)
-		{
-			return S_FALSE;
-		}
+		return QueueInput(input, x, y);
+	}
 
-		const HWND window = GetWindow();
-		RECT bounds{};
+	HRESULT ClientSession::QueueMouseButton(
+	    std::int32_t x,
+	    std::int32_t y,
+	    Protocol::MouseButton button,
+	    Protocol::ButtonAction action) noexcept
+	{
+		Protocol::InputEvent input{};
+		input.m_type = Protocol::InputType::MouseButton;
+		input.m_button = button;
+		input.m_action = action;
 
-		if (window == nullptr || !GetClientRect(window, &bounds))
-		{
-			return S_FALSE;
-		}
+		return QueueInput(input, x, y);
+	}
 
-		const double viewWidth = bounds.right - bounds.left;
-		const double viewHeight = bounds.bottom - bounds.top;
+	HRESULT ClientSession::QueueMouseWheel(
+	    std::int32_t x,
+	    std::int32_t y,
+	    Protocol::WheelDirection direction,
+	    std::int16_t delta) noexcept
+	{
+		Protocol::InputEvent input{};
+		input.m_type = Protocol::InputType::MouseWheel;
+		input.m_direction = direction;
+		input.m_delta = delta;
 
-		if (viewWidth <= 0.0 || viewHeight <= 0.0)
-		{
-			return S_FALSE;
-		}
+		return QueueInput(input, x, y);
+	}
 
-		{
-			std::lock_guard<std::mutex> lock(m_controlMutex);
+	HRESULT ClientSession::QueueReleaseAll() noexcept
+	{
+		Protocol::InputEvent input{};
+		input.m_type = Protocol::InputType::ReleaseAll;
 
-			const auto& stream = m_statistics.m_snapshot.m_stream;
-
-			if (m_state.load() != HoloLinkConnectionState::Connected || stream.m_epoch == Protocol::InvalidEpoch ||
-			    stream.m_width == 0 || stream.m_height == 0)
-			{
-				return S_FALSE;
-			}
-
-			// Camera::Fit과 동일한 확대 비율로 영상이 표시되는 영역을 구한다.
-			const double scale = (std::min)(viewWidth / stream.m_width, viewHeight / stream.m_height);
-
-			const double displayWidth = stream.m_width * scale;
-			const double displayHeight = stream.m_height * scale;
-
-			const double offsetX = (viewWidth - displayWidth) * 0.5;
-			const double offsetY = (viewHeight - displayHeight) * 0.5;
-
-			// 마우스가 가리키는 픽셀의 중앙을 원본 영상 좌표로 변환한다.
-			const double sourceX = (x + 0.5 - offsetX) / scale;
-			const double sourceY = (y + 0.5 - offsetY) / scale;
-
-			if (sourceX < 0.0 || sourceY < 0.0 || sourceX >= stream.m_width || sourceY >= stream.m_height)
-			{
-				return S_FALSE;
-			}
-
-			if (sourceX >= 65536.0 || sourceY >= 65536.0)
-			{
-				return S_FALSE;
-			}
-
-			Protocol::InputEvent input{};
-			input.m_epoch = stream.m_epoch;
-			input.m_type = Protocol::InputType::MouseMove;
-			input.m_x = static_cast<std::uint16_t>(sourceX);
-			input.m_y = static_cast<std::uint16_t>(sourceY);
-
-			m_pendingMouseMove = input;
-		}
-
-		m_controlChanged.notify_one();
-
-		return S_OK;
-
+		return QueueInput(input, 0, 0);
 	}
 
 	HWND ClientSession::GetWindow() const noexcept
@@ -385,6 +389,115 @@ namespace HoloLink
 		}
 	}
 
+	HRESULT ClientSession::QueueInput(Protocol::InputEvent input, std::int32_t x, std::int32_t y) noexcept
+	{
+		if (m_state.load() != HoloLinkConnectionState::Connected)
+		{
+			return S_FALSE;
+		}
+
+		const bool release = input.m_type == Protocol::InputType::ReleaseAll;
+		const bool up = input.m_type == Protocol::InputType::MouseButton &&
+			input.m_action == Protocol::ButtonAction::Up;
+
+		RECT bounds{};
+
+		// 창 크기를 읽지 못해도 해제 요청은 전달해야 한다.
+		if (!release)
+		{
+			const HWND window = GetWindow();
+
+			if (!window || !GetClientRect(window, &bounds))
+			{
+				bounds = {};
+			}
+		}
+
+		{
+			std::lock_guard<std::mutex> lock(m_controlMutex);
+
+			const auto& stream = m_statistics.m_snapshot.m_stream;
+
+			if (m_state.load() != HoloLinkConnectionState::Connected ||
+				stream.m_epoch == Protocol::InvalidEpoch)
+			{
+				return S_FALSE;
+			}
+
+			input.m_epoch = stream.m_epoch;
+
+			if (!Protocol::IsValidInputEvent(input))
+			{
+				return S_FALSE;
+			}
+
+			if (!release && !TryMapInputPoint(bounds, stream, x, y, input))
+			{
+				if (!up)
+				{
+					return S_FALSE;
+				}
+
+				// 영상 밖에서 버튼을 놓아도 서버의 눌림 상태가 남지 않게 한다.
+				input = { stream.m_epoch, Protocol::InputType::ReleaseAll };
+			}
+
+			if (!PushInputLocked(input))
+			{
+				return S_FALSE;
+			}
+		}
+
+		m_controlChanged.notify_one();
+
+		return S_OK;
+	}
+
+	bool ClientSession::PushInputLocked(const Protocol::InputEvent& input) noexcept
+	{
+		if (m_inputCount != 0 && input.m_type == Protocol::InputType::MouseMove)
+		{
+			// 연속 MouseMove 병합
+			auto& last = m_inputs[(m_inputHead + m_inputCount - 1) % InputCapacity];
+
+			if (last.m_type == Protocol::InputType::MouseMove && last.m_epoch == input.m_epoch)
+			{
+				last = input;
+
+				return true;
+			}
+		}
+
+		if (m_inputCount == InputCapacity)
+		{
+			const bool up = input.m_type == Protocol::InputType::MouseButton &&
+				input.m_action == Protocol::ButtonAction::Up;
+
+			if (!up && input.m_type != Protocol::InputType::ReleaseAll)
+			{
+				return false;
+			}
+
+			ClearInputsLocked();
+			m_inputs[0] = { input.m_epoch, Protocol::InputType::ReleaseAll };
+			m_inputCount = 1;
+
+			return true;
+		}
+
+		m_inputs[(m_inputHead + m_inputCount) % InputCapacity] = input;
+		++m_inputCount;
+
+		return true;
+	}
+
+
+	void ClientSession::ClearInputsLocked() noexcept
+	{
+		m_inputHead = 0;
+		m_inputCount = 0;
+	}
+
 	void ClientSession::FinishConnection()
 	{
 		// 이전 연결 정리
@@ -545,16 +658,24 @@ namespace HoloLink
 					continue;
 				}
 
-				if (m_pendingMouseMove.has_value())
+				if (m_inputCount != 0)
 				{
-					const auto input = *m_pendingMouseMove;
-					m_pendingMouseMove.reset();
+					// 잠금 해제 후 UI가 같은 슬롯을 덮어쓸 수 있으므로 값으로 복사한다.
+					const auto input = m_inputs[m_inputHead];
+
+					m_inputHead = (m_inputHead + 1) % InputCapacity;
+					--m_inputCount;
 
 					lock.unlock();
 
-					if (m_state.load() == HoloLinkConnectionState::Connected)
+					if (m_state.load() == HoloLinkConnectionState::Connected && !m_client.SendInputEvent(input))
 					{
-						static_cast<void>(m_client.SendInputEvent(input));
+						// 버튼 상태가 어긋나면 연결 종료 경로로 서버의 보유 상태를 정리한다.
+						if (input.m_type == Protocol::InputType::MouseButton ||
+						    input.m_type == Protocol::InputType::ReleaseAll)
+						{
+							RequestStop({ HRESULT_FROM_WIN32(ERROR_CONNECTION_ABORTED) });
+						}
 					}
 
 					continue;
@@ -808,7 +929,7 @@ namespace HoloLink
 		std::lock_guard<std::mutex> lock(m_controlMutex);
 		// ImageView는 연결 간에 재사용하므로 현재 누적값부터 새 구간을 시작한다.
 		m_statistics = {};
-		m_pendingMouseMove.reset();
+		ClearInputsLocked();
 		m_statistics.m_snapshot.m_stream = info;
 		m_statistics.m_startedAt = std::chrono::steady_clock::now();
 		m_statistics.m_presentedAtStart = m_viewer.GetPresentedFrameCount();
@@ -1231,7 +1352,7 @@ namespace HoloLink
 		{
 			std::lock_guard<std::mutex> lock(m_controlMutex);
 			m_statistics = {};
-			m_pendingMouseMove.reset();
+			ClearInputsLocked();
 		}
 
 		// 네트워크와 렌더링 오류를 함께 확인하고 최종 연결 상태를 결정한다.

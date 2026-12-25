@@ -13,6 +13,28 @@ public enum ClientConnectionState : uint
     Faulted
 }
 
+// 네이티브 Protocol 열거형의 숫자와 일치시킨다.
+public enum RemoteMouseButton : byte
+{
+	Left = 1,
+	Right = 2,
+	Middle = 3,
+	X1 = 4,
+	X2 = 5
+}
+
+public enum RemoteButtonAction : byte
+{
+	Down = 1,
+	Up = 2
+}
+
+public enum RemoteWheelDirection : byte
+{
+	Vertical = 1,
+	Horizontal = 2
+}
+
 public sealed class NativeClientSession : IDisposable
 {
     private readonly int _ownerThreadId = Environment.CurrentManagedThreadId; // 생성 스레드 관리
@@ -75,6 +97,39 @@ public sealed class NativeClientSession : IDisposable
 		int result = NativeMethods.ClientQueueMouseMove(_handle, x, y);
 
 		ThrowIfFailed(result, "마우스 이동 등록");
+
+		return result == 0;
+	}
+
+	public bool QueueMouseButton(int x, int y, RemoteMouseButton button, RemoteButtonAction action)
+	{
+		VerifyAccessAndLifetime();
+
+		int result = NativeMethods.ClientQueueMouseButton(_handle, x, y, (byte)button, (byte)action);
+
+		ThrowIfFailed(result, "마우스 버튼 등록");
+
+		return result == 0;
+	}
+
+	public bool QueueMouseWheel(int x, int y, RemoteWheelDirection direction, short delta)
+	{
+		VerifyAccessAndLifetime();
+
+		int result = NativeMethods.ClientQueueMouseWheel(_handle, x, y, (byte)direction, delta);
+
+		ThrowIfFailed(result, "마우스 휠 등록");
+
+		return result == 0;
+	}
+
+	public bool QueueReleaseAll()
+	{
+		VerifyAccessAndLifetime();
+
+		int result = NativeMethods.ClientQueueReleaseAll(_handle);
+
+		ThrowIfFailed(result, "입력 해제 등록");
 
 		return result == 0;
 	}

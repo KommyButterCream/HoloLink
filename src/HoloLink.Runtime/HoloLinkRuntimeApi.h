@@ -10,7 +10,7 @@
 
 #include <Windows.h>
 
-#include <cstdint> // for std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::int16_t, std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 
 #ifdef HOLOLINK_RUNTIME_EXPORTS
 #define HOLOLINK_RUNTIME_API __declspec(dllexport)
@@ -290,6 +290,22 @@ extern "C"
 	    HoloLinkClientHandle client,
 	    std::int32_t x,
 	    std::int32_t y) noexcept;
+
+	HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientQueueMouseButton(
+	    HoloLinkClientHandle client,
+	    std::int32_t x,
+	    std::int32_t y,
+	    std::uint8_t button,
+	    std::uint8_t action) noexcept;
+
+	HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientQueueMouseWheel(
+	    HoloLinkClientHandle client,
+	    std::int32_t x,
+	    std::int32_t y,
+	    std::uint8_t direction,
+	    std::int16_t delta) noexcept;
+
+	HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientQueueReleaseAll(HoloLinkClientHandle client) noexcept;
 
 	// =====================================================================
 	// 클라이언트 연결 제어

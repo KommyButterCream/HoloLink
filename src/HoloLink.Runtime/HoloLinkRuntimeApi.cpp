@@ -3,8 +3,9 @@
 #include "SessionSupport.h"
 #include "ServerSession.h"
 #include "ClientSession.h"
+#include "StreamProtocol.h"
 
-#include <cstdint> // for std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::int16_t, std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <memory> // for std::make_unique
 
 namespace
@@ -185,7 +186,7 @@ extern "C" HOLOLINK_RUNTIME_API
 std::uint32_t __cdecl HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 16U;
+	return 17U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API
@@ -453,6 +454,53 @@ HRESULT __cdecl HoloLink_ClientQueueMouseMove(
 		{
 			return session.QueueMouseMove(x, y);
 		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientQueueMouseButton(
+    HoloLinkClientHandle client,
+    std::int32_t x,
+    std::int32_t y,
+    std::uint8_t button,
+    std::uint8_t action) noexcept
+{
+	return InvokeSession(
+	    client,
+	    [x, y, button, action](HoloLink::ClientSession& session) -> HRESULT
+	    {
+		    return session.QueueMouseButton(
+		        x,
+		        y,
+		        static_cast<HoloLink::Protocol::MouseButton>(button),
+		        static_cast<HoloLink::Protocol::ButtonAction>(action));
+	    });
+}
+
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientQueueMouseWheel(
+    HoloLinkClientHandle client,
+    std::int32_t x,
+    std::int32_t y,
+    std::uint8_t direction,
+    std::int16_t delta) noexcept
+{
+	return InvokeSession(
+	    client,
+	    [x, y, direction, delta](HoloLink::ClientSession& session) -> HRESULT
+	    {
+		    return session.QueueMouseWheel(x, y, static_cast<HoloLink::Protocol::WheelDirection>(direction), delta);
+	    });
+}
+
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientQueueReleaseAll(HoloLinkClientHandle client) noexcept
+{
+	return InvokeSession(
+	    client,
+	    [](HoloLink::ClientSession& session) -> HRESULT
+	    {
+		    return session.QueueReleaseAll();
+	    });
 }
 
 extern "C" HOLOLINK_RUNTIME_API
