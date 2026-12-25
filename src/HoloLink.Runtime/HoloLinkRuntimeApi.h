@@ -285,6 +285,12 @@ extern "C"
 	// 화면 맞춤을 요청한다. 반환은 실제 표시 완료를 뜻하지 않는다.
 	HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientFit(HoloLinkClientHandle client) noexcept;
 
+	// 영상 자식 창 기준의 마우스 이동을 등록한다. S_FALSE는 입력 생략을 의미한다.
+	HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientQueueMouseMove(
+	    HoloLinkClientHandle client,
+	    std::int32_t x,
+	    std::int32_t y) noexcept;
+
 	// =====================================================================
 	// 클라이언트 연결 제어
 	// =====================================================================

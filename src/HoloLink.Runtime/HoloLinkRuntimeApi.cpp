@@ -181,13 +181,15 @@ namespace
 	}
 }
 
-extern "C" HOLOLINK_RUNTIME_API std::uint32_t __cdecl HoloLink_GetAbiVersion() noexcept
+extern "C" HOLOLINK_RUNTIME_API
+std::uint32_t __cdecl HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
 	return 15U;
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerCreate(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerCreate(
 	HWND parent,
 	HANDLE changed,
 	std::int32_t width,
@@ -198,33 +200,38 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerCreate(
 	return CreateSession(parent, changed, width, height, server, window);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerDestroy(HoloLinkServerHandle server) noexcept
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerDestroy(HoloLinkServerHandle server) noexcept
 {
 	return DestroySession(server);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetLastResult(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerGetLastResult(
 	HoloLinkServerHandle server,
 	HRESULT* result) noexcept
 {
 	return GetLastResult(server, result);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetErrorInfo(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerGetErrorInfo(
 	HoloLinkServerHandle server,
 	HoloLinkErrorInfo* info) noexcept
 {
 	return GetErrorInfo(server, info);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetRenderResult(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerGetRenderResult(
 	HoloLinkServerHandle server,
 	HRESULT* result) noexcept
 {
 	return GetRenderResult(server, result);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetDisplays(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerGetDisplays(
 	HoloLinkServerHandle server,
 	HoloLinkDisplayInfo* displays,
 	std::uint32_t capacity,
@@ -249,7 +256,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetDisplays(
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerStartSharing(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerStartSharing(
 	HoloLinkServerHandle server,
 	const HoloLinkServerConfig* config) noexcept
 {
@@ -266,7 +274,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerStartSharing(
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetClientCount(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerGetClientCount(
 	HoloLinkServerHandle server,
 	std::uint32_t* clientCount) noexcept
 {
@@ -288,7 +297,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetClientCount(
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetConnectedDevices(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerGetConnectedDevices(
 	HoloLinkServerHandle server,
 	HoloLinkConnectedDevice* devices,
 	std::uint32_t capacity,
@@ -313,7 +323,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerGetConnectedDevic
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerDrainActivities(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerDrainActivities(
 	HoloLinkServerHandle server,
 	HoloLinkServerActivity* items,
 	std::uint32_t capacity,
@@ -342,7 +353,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerDrainActivities(
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerDisconnectDevice(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerDisconnectDevice(
 	HoloLinkServerHandle server,
 	std::uint64_t epoch,
 	std::uint32_t index,
@@ -361,7 +373,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerDisconnectDevice(
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerStopSharing(HoloLinkServerHandle server) noexcept
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerStopSharing(HoloLinkServerHandle server) noexcept
 {
 	// UI 스레드를 기다리게 하지 않고 정지만 요청한다.
 	return InvokeSession(
@@ -374,7 +387,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerStopSharing(HoloL
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerProcessCaptureEvent(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ServerProcessCaptureEvent(
 	HoloLinkServerHandle server,
 	HoloLinkCaptureState* state) noexcept
 {
@@ -397,7 +411,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ServerProcessCaptureEve
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientCreate(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientCreate(
 	HWND parent,
 	HANDLE changed,
 	std::int32_t width,
@@ -408,12 +423,14 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientCreate(
 	return CreateSession(parent, changed, width, height, client, window);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientDestroy(HoloLinkClientHandle client) noexcept
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientDestroy(HoloLinkClientHandle client) noexcept
 {
 	return DestroySession(client);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientFit(HoloLinkClientHandle client) noexcept
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientFit(HoloLinkClientHandle client) noexcept
 {
 	// UI 스레드에서 화면 맞춤 요청을 전달한다.
 	return InvokeSession(
@@ -424,7 +441,22 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientFit(HoloLinkClien
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientConnect(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientQueueMouseMove(
+	HoloLinkClientHandle client,
+	std::int32_t x,
+	std::int32_t y) noexcept
+{
+	return InvokeSession(
+		client,
+		[x, y](HoloLink::ClientSession& session) -> HRESULT
+		{
+			return session.QueueMouseMove(x, y);
+		});
+}
+
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientConnect(
 	HoloLinkClientHandle client,
 	const char* serverAddress,
 	std::uint16_t port) noexcept
@@ -438,7 +470,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientConnect(
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientDisconnect(HoloLinkClientHandle client) noexcept
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientDisconnect(HoloLinkClientHandle client) noexcept
 {
 	// 제어 스레드에 종료 요청을 전달한다.
 	return InvokeSession(
@@ -451,7 +484,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientDisconnect(HoloLi
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientProcessConnectionEvent(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientProcessConnectionEvent(
 	HoloLinkClientHandle client,
 	HoloLinkConnectionState* state) noexcept
 {
@@ -472,7 +506,8 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientProcessConnection
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientGetStatistics(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientGetStatistics(
 	HoloLinkClientHandle client,
 	HoloLinkClientStatistics* statistics) noexcept
 {
@@ -516,21 +551,24 @@ extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientGetStatistics(
 		});
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientGetLastResult(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientGetLastResult(
 	HoloLinkClientHandle client,
 	HRESULT* result) noexcept
 {
 	return GetLastResult(client, result);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientGetErrorInfo(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientGetErrorInfo(
 	HoloLinkClientHandle client,
 	HoloLinkErrorInfo* info) noexcept
 {
 	return GetErrorInfo(client, info);
 }
 
-extern "C" HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientGetRenderResult(
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientGetRenderResult(
 	HoloLinkClientHandle client,
 	HRESULT* result) noexcept
 {

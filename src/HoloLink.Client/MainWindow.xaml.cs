@@ -10,6 +10,7 @@ using HoloLink.Presentation.Settings;
 using HoloLink.Presentation;
 using HoloLink.Presentation.Controls;
 using HoloLink.Presentation.Interop;
+using HoloLink.Client.Input;
 
 namespace HoloLink.Client;
 
@@ -23,7 +24,9 @@ public partial class MainWindow : Window
         Interval = TimeSpan.FromSeconds(1)
     };
     private NativeVideoHost? _videoHost;
-    private TaskCompletionSource? _disconnectCompletion;
+
+	private FullScreenInputRouter? _inputRouter;
+	private TaskCompletionSource? _disconnectCompletion;
     private bool _confirmingClose;
     private bool _isClosing;
     private bool _closeCompleted;
@@ -93,8 +96,12 @@ public partial class MainWindow : Window
         }
 
         ComponentDispatcher.ThreadFilterMessage += OnThreadMessage;
+
         var host = new NativeVideoHost(VideoHostRole.Client);
-        _videoHost = host;
+
+		_videoHost = host;
+		_inputRouter = new FullScreenInputRouter(host, CanForwardInput);
+
         host.Loaded += OnVideoHostLoaded;
         host.ConnectionChanged += OnConnectionChanged;
 
@@ -234,7 +241,17 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnFitClick(object sender, RoutedEventArgs e)
+	private bool CanForwardInput()
+	{
+		return !_isClosing &&
+			!_confirmingClose &&
+			!_resetPending &&
+			IsActive &&
+			_fullScreen.IsActive &&
+			_viewModel.ConnectionState == ClientConnectionState.Connected &&
+			ExitPopup.Child?.IsMouseOver != true;
+	}
+	private void OnFitClick(object sender, RoutedEventArgs e)
     {
         try
         {
@@ -372,8 +389,12 @@ public partial class MainWindow : Window
             return;
         }
 
-        // Dispose 성공 시 이벤트 구독도 해제된다. 실패 시 재시도할 수 있게 참조를 유지한다.
-        _videoHost.Dispose();
+		// 네이티브 영상 창을 해제하기 전에 입력 메시지 구독을 종료한다.
+		_inputRouter?.Dispose();
+		_inputRouter = null;
+
+		// Dispose 성공 시 이벤트 구독도 해제된다. 실패 시 재시도할 수 있게 참조를 유지한다.
+		_videoHost.Dispose();
         _videoHost.Loaded -= OnVideoHostLoaded;
         _videoHost.ConnectionChanged -= OnConnectionChanged;
         VideoContainer.Child = null;

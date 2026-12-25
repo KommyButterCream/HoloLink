@@ -14,6 +14,8 @@
 #include <thread> // for std::jthread
 #include <utility> // for std::move
 
+#include <Windows.h> // for RECT, GetClientRect
+
 #pragma comment(lib, "User32.lib")
 
 namespace HoloLink
@@ -100,6 +102,80 @@ namespace HoloLink
 	{
 		// 원격 영상 전체가 현재 출력 영역에 들어오도록 화면 맞춤을 요청한다.
 		return m_viewer.FitImage();
+	}
+
+	HRESULT ClientSession::QueueMouseMove(std::int32_t x, std::int32_t y) noexcept
+	{
+		// 영상 창의 픽셀 좌표를 원본 영상 좌표로 변환하여 송신을 예약한다.
+
+		if (m_state.load() != HoloLinkConnectionState::Connected)
+		{
+			return S_FALSE;
+		}
+
+		const HWND window = GetWindow();
+		RECT bounds{};
+
+		if (window == nullptr || !GetClientRect(window, &bounds))
+		{
+			return S_FALSE;
+		}
+
+		const double viewWidth = bounds.right - bounds.left;
+		const double viewHeight = bounds.bottom - bounds.top;
+
+		if (viewWidth <= 0.0 || viewHeight <= 0.0)
+		{
+			return S_FALSE;
+		}
+
+		{
+			std::lock_guard<std::mutex> lock(m_controlMutex);
+
+			const auto& stream = m_statistics.m_snapshot.m_stream;
+
+			if (m_state.load() != HoloLinkConnectionState::Connected || stream.m_epoch == Protocol::InvalidEpoch ||
+			    stream.m_width == 0 || stream.m_height == 0)
+			{
+				return S_FALSE;
+			}
+
+			// Camera::Fit과 동일한 확대 비율로 영상이 표시되는 영역을 구한다.
+			const double scale = (std::min)(viewWidth / stream.m_width, viewHeight / stream.m_height);
+
+			const double displayWidth = stream.m_width * scale;
+			const double displayHeight = stream.m_height * scale;
+
+			const double offsetX = (viewWidth - displayWidth) * 0.5;
+			const double offsetY = (viewHeight - displayHeight) * 0.5;
+
+			// 마우스가 가리키는 픽셀의 중앙을 원본 영상 좌표로 변환한다.
+			const double sourceX = (x + 0.5 - offsetX) / scale;
+			const double sourceY = (y + 0.5 - offsetY) / scale;
+
+			if (sourceX < 0.0 || sourceY < 0.0 || sourceX >= stream.m_width || sourceY >= stream.m_height)
+			{
+				return S_FALSE;
+			}
+
+			if (sourceX >= 65536.0 || sourceY >= 65536.0)
+			{
+				return S_FALSE;
+			}
+
+			Protocol::InputEvent input{};
+			input.m_epoch = stream.m_epoch;
+			input.m_type = Protocol::InputType::MouseMove;
+			input.m_x = static_cast<std::uint16_t>(sourceX);
+			input.m_y = static_cast<std::uint16_t>(sourceY);
+
+			m_pendingMouseMove = input;
+		}
+
+		m_controlChanged.notify_one();
+
+		return S_OK;
+
 	}
 
 	HWND ClientSession::GetWindow() const noexcept
@@ -464,6 +540,21 @@ namespace HoloLink
 					if (IsReceiving() && !m_client.RequestKeyFrame(epoch))
 					{
 						RequestStop({ HRESULT_FROM_WIN32(ERROR_CONNECTION_ABORTED) });
+					}
+
+					continue;
+				}
+
+				if (m_pendingMouseMove.has_value())
+				{
+					const auto input = *m_pendingMouseMove;
+					m_pendingMouseMove.reset();
+
+					lock.unlock();
+
+					if (m_state.load() == HoloLinkConnectionState::Connected)
+					{
+						static_cast<void>(m_client.SendInputEvent(input));
 					}
 
 					continue;

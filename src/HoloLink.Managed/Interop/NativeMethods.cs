@@ -121,11 +121,15 @@ internal static partial class NativeMethods
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ClientFit(nint client);
 
-    // =====================================================================
-    // 클라이언트 연결 제어
-    // =====================================================================
+	[LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientQueueMouseMove")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int ClientQueueMouseMove(nint client, int x, int y);
 
-    [LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientConnect", StringMarshalling = StringMarshalling.Utf8)]
+	// =====================================================================
+	// 클라이언트 연결 제어
+	// =====================================================================
+
+	[LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientConnect", StringMarshalling = StringMarshalling.Utf8)]
     [UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
     internal static partial int ClientConnect(nint client, string serverAddress, ushort port);
 

@@ -68,7 +68,18 @@ public sealed class NativeClientSession : IDisposable
         ThrowIfFailed(result, "화면 맞춤");
     }
 
-    public void Connect(string serverAddress, ushort port)
+	public bool QueueMouseMove(int x, int y)
+	{
+		VerifyAccessAndLifetime();
+
+		int result = NativeMethods.ClientQueueMouseMove(_handle, x, y);
+
+		ThrowIfFailed(result, "마우스 이동 등록");
+
+		return result == 0;
+	}
+
+	public void Connect(string serverAddress, ushort port)
     {
         VerifyAccessAndLifetime();
 

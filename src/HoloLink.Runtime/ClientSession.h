@@ -51,6 +51,8 @@ namespace HoloLink
 
 		[[nodiscard]] HRESULT Fit() noexcept;
 
+		[[nodiscard]] HRESULT QueueMouseMove(std::int32_t x, std::int32_t y) noexcept;
+
 		[[nodiscard]] HWND GetWindow() const noexcept;
 
 		[[nodiscard]] HRESULT GetLastResult() const noexcept;
@@ -280,6 +282,7 @@ namespace HoloLink
 		// UI 조회와 제어 스레드의 Stop이 겹쳐도 네트워크 객체는 세션과 함께 유지한다.
 		StreamingClient m_client;
 		StatisticsWindow m_statistics; // m_controlMutex로 보호한다.
+		std::optional<Protocol::InputEvent> m_pendingMouseMove; // 제어 스레드가 송신하기 전까지 최신 이동 좌표만 유지
 
 		// =====================================================================
 		// 영상 출력

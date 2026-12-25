@@ -51,7 +51,12 @@ public sealed class NativeVideoHost : HwndHost
         return GetClient().GetStatistics();
     }
 
-    private NativeClientSession GetClient()
+	public bool QueueMouseMove(int x, int y)
+	{
+		return GetClient().QueueMouseMove(x, y);
+	}
+
+	private NativeClientSession GetClient()
     {
         VerifyAccess();
 
