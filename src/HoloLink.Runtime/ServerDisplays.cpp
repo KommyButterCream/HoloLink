@@ -158,7 +158,8 @@ namespace HoloLink
 			std::bit_cast<std::uint64_t>(adapter.AdapterLuid) != selected.adapterLuid ||
 			output.Monitor != selected.monitor ||
 			std::wcsncmp(output.DeviceName, selected.deviceName, CCHDEVICENAME) != 0 ||
-			run.m_capture.GetOutputWidth() != selected.width || run.m_capture.GetOutputHeight() != selected.height)
+			run.m_capture.GetOutputWidth() != selected.width || run.m_capture.GetOutputHeight() != selected.height ||
+			output.DesktopCoordinates.left != selected.left || output.DesktopCoordinates.top != selected.top)
 		{
 			return DXGI_ERROR_ACCESS_LOST;
 		}

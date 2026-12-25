@@ -369,6 +369,15 @@ namespace HoloLink
 		return static_cast<std::size_t>(std::ranges::count_if(m_clients, &Client::IsActive));
 	}
 
+	bool StreamingServer::IsClientStreaming(IOCPNetwork::ConnectionId id)
+	{
+		std::lock_guard<std::mutex> lock(m_clientsMutex);
+
+		const auto client = FindClientLocked(id);
+
+		return client != m_clients.end() && client->m_state == ClientState::Streaming;
+	}
+
 	bool StreamingServer::DisconnectClient(
 		IOCPNetwork::ConnectionId id,
 		HoloLinkActivityKind reason,

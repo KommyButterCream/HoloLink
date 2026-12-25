@@ -75,6 +75,7 @@ namespace HoloLink
 
 		void SetClientCountChangedCallback(std::function<void()> callback);
 		[[nodiscard]] std::size_t GetClientCount() const;
+		[[nodiscard]] bool IsClientStreaming(IOCPNetwork::ConnectionId id);
 		bool DisconnectClient(
 			IOCPNetwork::ConnectionId id,
 			HoloLinkActivityKind reason,

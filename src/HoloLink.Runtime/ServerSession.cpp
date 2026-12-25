@@ -2,6 +2,7 @@
 
 #include "SessionDevice.h"
 #include "SessionSupport.h"
+#include "Win32Input.h"
 
 #include <winsock2.h> // for IN_ADDR, AF_INET
 #include <ws2tcpip.h> // for InetPtonA
@@ -9,6 +10,7 @@
 
 #include <algorithm> // for std::min, std::max
 #include <chrono> // for std::chrono::steady_clock, std::chrono::milliseconds
+#include <cstddef> // for std::size_t
 #include <cstdint> // for std::int32_t, std::uint32_t, std::uint64_t
 #include <memory> // for std::make_unique, std::unique_ptr
 #include <mutex> // for std::lock_guard, std::mutex, std::unique_lock
@@ -271,6 +273,15 @@ namespace HoloLink
 					NotifyControlThread();
 				});
 
+			run.m_server.SetInputEventCallback(
+				[this, &run](IOCPNetwork::ConnectionId id, Protocol::InputEvent input)
+				{
+					if (run.m_remoteInput.Enqueue(id, input))
+					{
+						NotifyControlThread();
+					}
+				});
+
 			run.m_server.SetClientCountChangedCallback(
 				[this]() noexcept
 				{
@@ -399,6 +410,9 @@ namespace HoloLink
 				break;
 			}
 
+			// 원격 입력은 IDR 요청의 병합 대기 시간과 관계없이 처리한다.
+			ProcessRemoteInput(run);
+
 			// 클라이언트로부터 IDR 요청이 들어 왔거나 아직 예약된 IDR 제출이 있는 경우
 			const auto now = Clock::now();
 			if (run.m_server.ConsumeKeyFrameRequest() && submitAt == Clock::time_point::max())
@@ -440,6 +454,60 @@ namespace HoloLink
 				break;
 			}
 		}
+	}
+
+	void ServerSession::ProcessRemoteInput(CaptureRun& run)
+	{
+		// 입력이 계속 들어와도 제어 스레드 내의 다른 작업이 지연되지 않도록 처리량을 제한한다.
+		constexpr std::size_t maxBatch = RemoteInputController::Capacity;
+
+		RemoteInputController::PendingInput pending{};
+
+		for (std::size_t index = 0; index < maxBatch; ++index)
+		{
+			if (m_phase.load() != WorkerPhase::Capturing)
+			{
+				return;
+			}
+
+			if (!run.m_remoteInput.TryDequeue(pending))
+			{
+				return;
+			}
+
+			if (!run.m_server.IsClientStreaming(pending.m_id))
+			{
+				continue;
+			}
+
+			const auto& input = pending.m_event;
+
+			switch (input.m_type)
+			{
+			case Protocol::InputType::MouseMove:
+			{
+				POINT point{};
+
+				if (!Win32Input::TryMapDesktopPoint(run.m_display, input.m_x, input.m_y, point))
+				{
+					continue;
+				}
+
+				if (!Win32Input::MoveMouse(point))
+				{
+					continue;
+				}
+
+				break;
+			}
+
+			default:
+				break;
+			}
+		}
+
+		// 처리 도중 추가된 입력이 남아 있을 수 있으므로 다음 제어 루프를 깨운다.
+		NotifyControlThread();
 	}
 
 	HRESULT ServerSession::SubmitRequestedKeyFrame(CaptureRun& run)

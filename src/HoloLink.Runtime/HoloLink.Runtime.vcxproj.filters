@@ -45,6 +45,12 @@
     <ClInclude Include="StreamProtocol.h">
       <Filter>Protocol</Filter>
     </ClInclude>
+    <ClInclude Include="Win32Input.h">
+      <Filter>Common</Filter>
+    </ClInclude>
+    <ClInclude Include="RemoteInputController.h">
+      <Filter>Server</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <ClCompile Include="HoloLinkRuntimeApi.cpp">
@@ -73,6 +79,12 @@
     </ClCompile>
     <ClCompile Include="StreamProtocol.cpp">
       <Filter>Protocol</Filter>
+    </ClCompile>
+    <ClCompile Include="Win32Input.cpp">
+      <Filter>Common</Filter>
+    </ClCompile>
+    <ClCompile Include="RemoteInputController.cpp">
+      <Filter>Server</Filter>
     </ClCompile>
   </ItemGroup>
 </Project>

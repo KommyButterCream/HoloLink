@@ -149,12 +149,15 @@
   <ItemGroup>
     <ClCompile Include="ClientSession.cpp" />
     <ClCompile Include="FrameAssembler.cpp" />
+    <ClCompile Include="RemoteInputController.cpp" />
     <ClCompile Include="SessionDevice.cpp" />
     <ClCompile Include="ServerSession.cpp" />
     <ClCompile Include="ServerDisplays.cpp" />
+    <ClCompile Include="Win32Input.cpp" />
     <ClInclude Include="ClientSession.h" />
     <ClInclude Include="FrameAssembler.h" />
     <ClInclude Include="HoloLinkRuntimeApi.h" />
+    <ClInclude Include="RemoteInputController.h" />
     <ClInclude Include="SessionSupport.h" />
     <ClInclude Include="SessionDevice.h" />
     <ClCompile Include="HoloLinkRuntimeApi.cpp" />
@@ -166,6 +169,7 @@
     <ClCompile Include="StreamingClient.cpp" />
     <ClCompile Include="StreamingServer.cpp" />
     <ClCompile Include="StreamProtocol.cpp" />
+    <ClInclude Include="Win32Input.h" />
   </ItemGroup>
   <Import Project="..\..\build\HoloLink.NativeModules.props" />
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

@@ -3,6 +3,7 @@
 #include "HoloLinkRuntimeApi.h"
 #include "StreamingServer.h"
 #include "ServerActivityQueue.h"
+#include "RemoteInputController.h"
 
 #include "D3D11Engine/Device/D3D11Device.h"
 #include "D3D11DuplicateEngine/D3D11DuplicateEngine/D3D11DuplicateEngine.h"
@@ -128,6 +129,7 @@ namespace HoloLink
 			std::uint32_t m_bitrateBps = 0;
 			IOCPNetwork::ServerOptions m_serverOptions{};
 
+			RemoteInputController m_remoteInput;
 			StreamingServer m_server;
 
 			// 인코딩 전용 장치와 H.264 인코더
@@ -161,6 +163,7 @@ namespace HoloLink
 		void NotifyControlThread() noexcept;
 
 		void WaitForControlRequests(CaptureRun& run);
+		void ProcessRemoteInput(CaptureRun& run);
 
 		[[nodiscard]] HRESULT SubmitRequestedKeyFrame(CaptureRun& run);
 
