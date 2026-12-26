@@ -134,6 +134,7 @@ namespace HoloLink
 		auto& options = run->m_serverOptions;
 		options.bindAddress = config.bindAddress;
 		options.port = config.port;
+		options.network.noDelay = true;
 		options.maxConnections = RemoteInputController::MaxClients;
 		options.network.maxPacketPoolBytes = 128 * 1024 * 1024;
 		options.network.maxSendPacketSize = Protocol::MaxWirePacketBytes;

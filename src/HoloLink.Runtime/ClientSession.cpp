@@ -254,6 +254,7 @@ namespace HoloLink
 
 			options.serverAddress = serverAddress;
 			options.port = port;
+			options.network.noDelay = true;
 			options.network.heartbeatInterval = std::chrono::seconds(1);
 
 			options.network.maxRecvPacketSize = Protocol::MaxWirePacketBytes;
