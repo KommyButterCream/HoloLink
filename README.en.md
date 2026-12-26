@@ -150,6 +150,7 @@ Workspace/
 
 ## License
 
-HoloLink is distributed under the [MIT License](LICENSE.txt).
+HoloLink’s own source code is distributed under the [MIT License](LICENSE.txt).
+See [Third-party notices](THIRD_PARTY_NOTICES.md) for separate module licenses and binary redistribution terms.
 
 Copyright (c) 2026 RYLYNN

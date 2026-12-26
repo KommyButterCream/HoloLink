@@ -150,6 +150,7 @@ Workspace/
 
 ## 라이선스
 
-HoloLink는 [MIT 라이선스](LICENSE.txt)에 따라 배포됩니다.
+HoloLink 자체 소스 코드는 [MIT 라이선스](LICENSE.txt)에 따라 배포됩니다.
+별도 모듈과 외부 구성 요소의 라이선스 및 바이너리 배포 조건은 [외부 구성 요소 고지](THIRD_PARTY_NOTICES.md)를 참고하세요.
 
 Copyright (c) 2026 RYLYNN

@@ -14,4 +14,10 @@
     <ApplicationManifest>$(HoloLinkRoot)src\app.manifest</ApplicationManifest>
     <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
   </PropertyGroup>
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'HoloLink.Server' Or '$(MSBuildProjectName)' == 'HoloLink.Client'">
+    <None Include="$(HoloLinkRoot)LICENSE.txt;$(HoloLinkRoot)THIRD_PARTY_NOTICES.md"
+          Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest"
+          CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
