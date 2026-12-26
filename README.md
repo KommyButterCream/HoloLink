@@ -147,3 +147,9 @@ Workspace/
 1. Visual Studio에서 [HoloLink.slnx](HoloLink.slnx)를 엽니다.
 2. 플랫폼을 **x64**로 선택하고 **Debug** 또는 **Release** 구성으로 솔루션을 빌드합니다. 필요한 네이티브 DLL과 PDB는 앱 출력 폴더에 자동으로 복사됩니다.
 3. `HoloLink.Server` 또는 `HoloLink.Client`를 시작 프로젝트로 지정하고 **F5**로 실행합니다.
+
+## 라이선스
+
+HoloLink는 [MIT 라이선스](LICENSE.txt)에 따라 배포됩니다.
+
+Copyright (c) 2026 RYLYNN

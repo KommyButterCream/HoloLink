@@ -147,3 +147,9 @@ Workspace/
 1. Open [HoloLink.slnx](HoloLink.slnx) in Visual Studio.
 2. Select **x64** and build the solution in **Debug** or **Release**. The build copies the required native DLLs and PDBs to the app output folders.
 3. Set `HoloLink.Server` or `HoloLink.Client` as the startup project and press **F5**.
+
+## License
+
+HoloLink is distributed under the [MIT License](LICENSE.txt).
+
+Copyright (c) 2026 RYLYNN
