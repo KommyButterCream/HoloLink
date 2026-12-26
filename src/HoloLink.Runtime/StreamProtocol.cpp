@@ -214,6 +214,16 @@ namespace HoloLink::Protocol
 			return true;
 		}
 
+		if (input.m_type == InputType::Keyboard)
+		{
+			const bool validAction = input.m_action == ButtonAction::Down || input.m_action == ButtonAction::Up;
+			const bool validFlags = (input.m_keyFlags & ~KeyboardFlagMask) == 0;
+			const bool repeat = (input.m_keyFlags & KeyboardFlagRepeat) != 0;
+
+			return input.m_scanCode > 0 && input.m_scanCode <= 0x7F && validAction && validFlags &&
+			       (!repeat || input.m_action == ButtonAction::Down);
+		}
+
 		if (input.m_x >= MaxWidth || input.m_y >= MaxHeight)
 		{
 			return false;
@@ -246,6 +256,8 @@ namespace HoloLink::Protocol
 			return MouseWheelBytes;
 		case InputType::ReleaseAll:
 			return ReleaseAllBytes;
+		case InputType::Keyboard:
+			return KeyboardBytes;
 		default:
 			return 0;
 		}
@@ -267,6 +279,13 @@ namespace HoloLink::Protocol
 		if (input.m_type == InputType::ReleaseAll)
 		{
 			return destination.empty();
+		}
+
+		if (input.m_type == InputType::Keyboard)
+		{
+			return WriteUnsigned(destination, input.m_scanCode) &&
+			       WriteUnsigned(destination, static_cast<std::uint8_t>(input.m_action)) &&
+			       WriteUnsigned(destination, input.m_keyFlags) && destination.empty();
 		}
 
 		if (!WriteUnsigned(destination, input.m_x) || !WriteUnsigned(destination, input.m_y))
@@ -307,7 +326,7 @@ namespace HoloLink::Protocol
 			return false;
 		}
 
-		if (result.m_type != InputType::ReleaseAll &&
+		if (result.m_type != InputType::ReleaseAll && result.m_type != InputType::Keyboard &&
 		    (!ReadUnsigned(source, result.m_x) || !ReadUnsigned(source, result.m_y)))
 		{
 			return false;
@@ -338,6 +357,18 @@ namespace HoloLink::Protocol
 
 			result.m_direction = static_cast<WheelDirection>(direction);
 			result.m_delta = std::bit_cast<std::int16_t>(delta);
+		}
+		else if (result.m_type == InputType::Keyboard)
+		{
+			std::uint8_t action{};
+
+			if (!ReadUnsigned(source, result.m_scanCode) || !ReadUnsigned(source, action) ||
+			    !ReadUnsigned(source, result.m_keyFlags))
+			{
+				return false;
+			}
+
+			result.m_action = static_cast<ButtonAction>(action);
 		}
 
 		if (!source.empty() || !IsValidInputEvent(result))

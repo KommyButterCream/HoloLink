@@ -31,7 +31,8 @@ namespace HoloLink::Protocol
 		MouseMove = 1,
 		MouseButton = 2,
 		MouseWheel = 3,
-		ReleaseAll = 4
+		ReleaseAll = 4,
+		Keyboard = 5
 	};
 
 	enum class MouseButton : std::uint8_t
@@ -54,6 +55,11 @@ namespace HoloLink::Protocol
 		Vertical = 1,
 		Horizontal
 	};
+
+	// 키보드 입력의 확장 키 여부와 자동 반복 여부를 비트 단위로 표현한다.
+	inline constexpr std::uint8_t KeyboardFlagExtended = 0x01;
+	inline constexpr std::uint8_t KeyboardFlagRepeat = 0x02;
+	inline constexpr std::uint8_t KeyboardFlagMask = KeyboardFlagExtended | KeyboardFlagRepeat;
 
 	inline constexpr std::uint64_t InvalidEpoch = 0;
 	inline constexpr std::uint64_t InvalidFrameId = 0;
@@ -82,6 +88,8 @@ namespace HoloLink::Protocol
 	inline constexpr std::size_t MouseButtonBytes = MouseMoveBytes + 2 * sizeof(std::uint8_t);
 	inline constexpr std::size_t MouseWheelBytes = MouseMoveBytes + sizeof(std::uint8_t) + sizeof(std::int16_t);
 	inline constexpr std::size_t ReleaseAllBytes = InputEventHeaderBytes;
+	inline constexpr std::size_t KeyboardBytes =
+		InputEventHeaderBytes + sizeof(std::uint16_t) + 2 * sizeof(std::uint8_t);
 
 	inline constexpr std::size_t FrameChunkHeaderBytes = 32;
 	inline constexpr std::size_t MaxWirePacketBytes = 32 * 1024;
@@ -102,6 +110,7 @@ namespace HoloLink::Protocol
 	static_assert(MouseButtonBytes <= MaxPayloadBytes);
 	static_assert(MouseWheelBytes <= MaxPayloadBytes);
 	static_assert(ReleaseAllBytes <= MaxPayloadBytes);
+	static_assert(KeyboardBytes <= MaxPayloadBytes);
 
 	// =====================================================================
 	// 스트림 정보 / 송신 프레임
@@ -146,6 +155,10 @@ namespace HoloLink::Protocol
 		ButtonAction m_action{};
 		WheelDirection m_direction{};
 		std::int16_t m_delta = 0;
+
+		// 키보드의 물리 키와 확장 및 반복 상태다.
+		std::uint16_t m_scanCode = 0;
+		std::uint8_t m_keyFlags = 0;
 	};
 
 	// =====================================================================

@@ -39,8 +39,11 @@ namespace HoloLink
 		{
 			// 큐가 꽉 찬 경우 큐 정리를 요청한다.
 			// 해당 요청 ID 의 모든 입력 내역을 모두 Clear 시켜버린다.
-			const bool up =
-				input.m_type == Protocol::InputType::MouseButton && input.m_action == Protocol::ButtonAction::Up;
+
+			const bool canRelease =
+			    input.m_type == Protocol::InputType::MouseButton || input.m_type == Protocol::InputType::Keyboard;
+
+			const bool up = canRelease && input.m_action == Protocol::ButtonAction::Up;
 
 			if (!up && input.m_type != Protocol::InputType::ReleaseAll)
 			{
@@ -108,6 +111,13 @@ namespace HoloLink
 			return;
 		}
 
+		if (input.m_type == Protocol::InputType::Keyboard)
+		{
+			ApplyKeyboard(pending);
+
+			return;
+		}
+
 		POINT point{};
 		const bool mapped = Win32Input::TryMapDesktopPoint(display, input.m_x, input.m_y, point);
 
@@ -139,9 +149,14 @@ namespace HoloLink
 
 	void RemoteInputController::ReleaseDisconnected(StreamingServer& server)
 	{
-		// 현재 버튼을 누르고 있는 사용자 중에서 연결이 종료된 사용자가 있는지 확인한다.
-		for (auto& state : m_buttons)
+		// 현재 버튼 또는 키를 누르고 있는 사용자 중에서 연결이 종료된 사용자가 있는지 확인한다.
+		for (auto& state : m_states)
 		{
+			if (!state.m_injected)
+			{
+				continue;
+			}
+
 			for (auto& owner : state.m_owners)
 			{
 				if (owner.IsValid() && !server.IsClientStreaming(owner))
@@ -159,7 +174,7 @@ namespace HoloLink
 	{
 		bool released = true;
 
-		for (std::size_t index = 0; index < ButtonCount; ++index)
+		for (std::size_t index = 0; index < InputCount; ++index)
 		{
 			if (!ReleaseUnused(index))
 			{
@@ -172,7 +187,7 @@ namespace HoloLink
 
 	bool RemoteInputController::Shutdown() noexcept
 	{
-		for (auto& state : m_buttons)
+		for (auto& state : m_states)
 		{
 			state.m_owners = {};
 		}
@@ -185,7 +200,7 @@ namespace HoloLink
 		const auto id = pending.m_id;
 		const auto& input = pending.m_event;
 		const auto index = static_cast<std::size_t>(input.m_button) - 1;
-		auto& state = m_buttons[index];
+		auto& state = m_states[index];
 		auto& owner = state.m_owners[id.index];
 
 		if (input.m_action == Protocol::ButtonAction::Down)
@@ -244,6 +259,80 @@ namespace HoloLink
 		}
 	}
 
+	void RemoteInputController::ApplyKeyboard(const PendingInput& pending) noexcept
+	{
+		const auto id = pending.m_id;
+		const auto& input = pending.m_event;
+		const auto index = GetKeyIndex(input);
+
+		auto& state = m_states[index];
+		auto& owner = state.m_owners[id.index];
+
+		const bool repeat = (input.m_keyFlags & Protocol::KeyboardFlagRepeat) != 0;
+
+		if (input.m_action == Protocol::ButtonAction::Down)
+		{
+			if (repeat)
+			{
+				// 해당 키를 소유한 클라이언트의 반복 입력만 허용한다.
+				if (owner == id && state.m_injected)
+				{
+					static_cast<void>(Win32Input::SendKeyboard(input));
+				}
+
+				return;
+			}
+
+			if (owner == id)
+			{
+				return;
+			}
+
+			// 이전 Up 전달이 실패했다면 새 소유자를 등록하기 전에 정리한다.
+			if (!ReleaseUnused(index))
+			{
+				return;
+			}
+
+			if (!state.m_injected)
+			{
+				if (!Win32Input::SendKeyboard(input))
+				{
+					return;
+				}
+
+				state.m_injected = true;
+
+				// 마지막 소유자가 사라질 때 사용할 Up 이벤트를 보관한다.
+				state.m_keyUp = input;
+				state.m_keyUp.m_action = Protocol::ButtonAction::Up;
+				state.m_keyUp.m_keyFlags &= Protocol::KeyboardFlagExtended;
+			}
+
+			owner = id;
+		}
+		else if (input.m_action == Protocol::ButtonAction::Up)
+		{
+			if (owner != id)
+			{
+				return;
+			}
+
+			owner = {};
+
+			// 마지막 소유자가 해제된 경우에만 Windows에 Up을 전달한다.
+			static_cast<void>(ReleaseUnused(index));
+		}
+	}
+
+	std::size_t RemoteInputController::GetKeyIndex(const Protocol::InputEvent& input) noexcept
+	{
+		const bool extended = (input.m_keyFlags & Protocol::KeyboardFlagExtended) != 0;
+		const std::size_t offset = extended ? ScanCodeCount : 0;
+
+		return ButtonCount + offset + input.m_scanCode;
+	}
+
 	void RemoteInputController::ScheduleResetLocked(IOCPNetwork::ConnectionId id, const Protocol::InputEvent& input)
 	{
 		// 해당 연결의 대기 입력만 제거하고 나머지는 기존 순서를 유지한다.
@@ -274,9 +363,9 @@ namespace HoloLink
 
 	void RemoteInputController::ReleaseAll(IOCPNetwork::ConnectionId id) noexcept
 	{
-		for (std::size_t index = 0; index < ButtonCount; ++index)
+		for (std::size_t index = 0; index < InputCount; ++index)
 		{
-			auto& owner = m_buttons[index].m_owners[id.index];
+			auto& owner = m_states[index].m_owners[id.index];
 
 			if (owner == id)
 			{
@@ -286,7 +375,7 @@ namespace HoloLink
 		}
 	}
 
-	bool RemoteInputController::HasOwner(const ButtonState& state) noexcept
+	bool RemoteInputController::HasOwner(const InputState& state) noexcept
 	{
 		for (const auto& owner : state.m_owners)
 		{
@@ -301,21 +390,32 @@ namespace HoloLink
 
 	bool RemoteInputController::ReleaseUnused(std::size_t index) noexcept
 	{
-		auto& state = m_buttons[index];
+		auto& state = m_states[index];
 
 		if (!state.m_injected || HasOwner(state))
 		{
 			return true;
 		}
 
-		const auto button = static_cast<Protocol::MouseButton>(index + 1);
-
-		if (!Win32Input::ReleaseMouseButton(button))
+		if (index < ButtonCount)
 		{
-			return false;
+			const auto button = static_cast<Protocol::MouseButton>(index + 1);
+
+			if (!Win32Input::ReleaseMouseButton(button))
+			{
+				return false;
+			}
+		}
+		else
+		{
+			if (!Win32Input::SendKeyboard(state.m_keyUp))
+			{
+				return false;
+			}
 		}
 
 		state.m_injected = false;
+		state.m_keyUp = {};
 
 		return true;
 	}

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using HoloLink.Managed;
@@ -10,6 +10,14 @@ namespace HoloLink.Client.Input
 	{
 		private const int WmCancelMode = 0x001F;
 		private const int WmCaptureChanged = 0x0215;
+		private const int WmKeyDown = 0x0100;
+		private const int WmKeyUp = 0x0101;
+		private const int WmSysKeyDown = 0x0104;
+		private const int WmSysKeyUp = 0x0105;
+
+		private const long ExtendedKeyMask = 1L << 24;
+		private const long PreviousKeyStateMask = 1L << 30;
+		private const ushort ExtendedKeyOffset = 0x0100;
 
 		private const int WmMouseMove = 0x0200;
 
@@ -59,9 +67,8 @@ namespace HoloLink.Client.Input
 
 		private readonly NativeVideoHost _host; // 네이티브 영상 창 및 입력 전달
 		private readonly Func<bool> _canForwardInput; // 현재 입력 전달 가능 여부
-
-		private readonly HashSet<RemoteMouseButton> _pressed = new(); // 서버에 Down 등록을 요청한 버튼 목록
-
+		private readonly HashSet<RemoteMouseButton> _pressedButtons = new(); // 서버에 Down 등록을 요청한 마우스 버튼 목록
+		private readonly HashSet<ushort> _pressedKeys = new();      // 스캔 코드와 확장 키 여부를 조합한 키보드 식별자 목록
 		private nint _captureWindow; // 현재 Router가 캡처한 영상 HWND
 		private bool _disposed;
 
@@ -80,7 +87,7 @@ namespace HoloLink.Client.Input
 			}
 
 			// 비활성화 이후에도 캡처 소실과 취소는 정리해야 한다.
-			if (message is WmCaptureChanged or WmCancelMode)
+			if (message == WmCancelMode || (message == WmCaptureChanged && _pressedButtons.Count != 0))
 			{
 				CancelInput();
 
@@ -162,7 +169,7 @@ namespace HoloLink.Client.Input
 		{
 			if (up)
 			{
-				if (!_pressed.Contains(button))
+				if (!_pressedButtons.Contains(button))
 				{
 					return false;
 				}
@@ -176,15 +183,14 @@ namespace HoloLink.Client.Input
 
 				if (releaseAllQueued)
 				{
-					// 네이티브 큐에 이미 전체 해제가 등록됐으므로 로컬 상태만 정리한다.
-					_pressed.Clear();
-				}
-				else
-				{
-					_pressed.Remove(button);
+					ClearInputState();
+
+					return true;
 				}
 
-				if (_pressed.Count == 0)
+				_pressedButtons.Remove(button);
+
+				if (_pressedButtons.Count == 0)
 				{
 					EndCapture();
 				}
@@ -192,7 +198,7 @@ namespace HoloLink.Client.Input
 				return true;
 			}
 
-			if (_pressed.Contains(button))
+			if (_pressedButtons.Contains(button))
 			{
 				return true;
 			}
@@ -202,9 +208,9 @@ namespace HoloLink.Client.Input
 				return false;
 			}
 
-			_pressed.Add(button);
+			_pressedButtons.Add(button);
 
-			if (_pressed.Count == 1)
+			if (_pressedButtons.Count == 1)
 			{
 				_captureWindow = hwnd;
 				SetCapture(hwnd);
@@ -241,15 +247,131 @@ namespace HoloLink.Client.Input
 			return true;
 		}
 
+		public bool HasPressedKey(nint lParam)
+		{
+			// 비트 16~23은 스캔 코드, 비트 24는 확장 키 표시다.
+			ushort keyId = (ushort)((lParam.ToInt64() >> 16) & 0x1FF);
+
+			return _pressedKeys.Contains(keyId);
+		}
+
+		public bool TryForwardKeyboard(int message, nint lParam)
+		{
+			if (_disposed || message is not (WmKeyDown or WmKeyUp or WmSysKeyDown or WmSysKeyUp))
+			{
+				return false;
+			}
+
+			if (!_canForwardInput())
+			{
+				CancelInput();
+
+				return false;
+			}
+
+			long value = lParam.ToInt64();
+
+			ushort scanCode = (ushort)((value >> 16) & 0xFF);
+			bool extended = (value & ExtendedKeyMask) != 0;
+			bool previousDown = (value & PreviousKeyStateMask) != 0;
+			bool up = message is WmKeyUp or WmSysKeyUp;
+
+			if (scanCode == 0 || scanCode > 0x7F)
+			{
+				return false;
+			}
+
+			RemoteKeyboardFlags flags = RemoteKeyboardFlags.None;
+
+			if (extended)
+			{
+				flags |= RemoteKeyboardFlags.Extended;
+			}
+
+			if (!up && previousDown)
+			{
+				flags |= RemoteKeyboardFlags.Repeat;
+			}
+
+			return ForwardKeyboard(scanCode, flags, up);
+		}
+
+		private bool ForwardKeyboard(ushort scanCode, RemoteKeyboardFlags flags, bool up)
+		{
+			bool extended = (flags & RemoteKeyboardFlags.Extended) != 0;
+			bool repeat = (flags & RemoteKeyboardFlags.Repeat) != 0;
+
+			ushort keyId = (ushort)(scanCode | (extended ? ExtendedKeyOffset : 0));
+
+			if (up)
+			{
+				if (!_pressedKeys.Contains(keyId))
+				{
+					return false;
+				}
+
+				if (!_host.QueueKeyboard(scanCode, RemoteButtonAction.Up, flags, out bool releaseAllQueued))
+				{
+					CancelInput();
+
+					return true;
+				}
+
+				if (releaseAllQueued)
+				{
+					ClearInputState();
+				}
+				else
+				{
+					_pressedKeys.Remove(keyId);
+				}
+
+				return true;
+			}
+
+			if (repeat)
+			{
+				// 전체화면 진입 이전부터 눌려 있던 키의 반복 입력은 전달하지 않는다.
+				if (!_pressedKeys.Contains(keyId))
+				{
+					return false;
+				}
+
+				_host.QueueKeyboard(scanCode, RemoteButtonAction.Down, flags, out _);
+
+				return true;
+			}
+
+			if (_pressedKeys.Contains(keyId))
+			{
+				return true;
+			}
+
+			if (!_host.QueueKeyboard(scanCode, RemoteButtonAction.Down, flags, out _))
+			{
+				return false;
+			}
+
+			_pressedKeys.Add(keyId);
+
+			return true;
+		}
+
+		private void ClearInputState()
+		{
+			// 캡처 해제 과정에서 발생할 수 있는 메시지 재진입 전에 상태를 비운다.
+			_pressedButtons.Clear();
+			_pressedKeys.Clear();
+
+			EndCapture();
+		}
+
 		public void CancelInput()
 		{
-			if (_disposed || _pressed.Count == 0)
+			if (_disposed || (_pressedButtons.Count == 0 && _pressedKeys.Count == 0))
 			{
 				return;
 			}
-
-			// ReleaseCapture가 WM_CAPTURECHANGED를 동기적으로 보낼 수 있다.
-			_pressed.Clear();
 
 			try
 			{
@@ -260,7 +382,7 @@ namespace HoloLink.Client.Input
 			}
 			finally
 			{
-				EndCapture();
+				ClearInputState();
 			}
 		}
 

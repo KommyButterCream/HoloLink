@@ -76,6 +76,15 @@ public sealed class NativeVideoHost : HwndHost
 		return GetClient().QueueMouseWheel(x, y, direction, delta);
 	}
 
+	public bool QueueKeyboard(
+		ushort scanCode,
+		RemoteButtonAction action,
+		RemoteKeyboardFlags keyFlags,
+		out bool releaseAllQueued)
+	{
+		return GetClient().QueueKeyboard(scanCode, action, keyFlags, out releaseAllQueued);
+	}
+
 	public bool QueueReleaseAll()
 	{
 		return GetClient().QueueReleaseAll();

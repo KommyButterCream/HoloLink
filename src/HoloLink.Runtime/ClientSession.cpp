@@ -174,6 +174,20 @@ namespace HoloLink
 		return QueueInput(input, x, y);
 	}
 
+	HRESULT ClientSession::QueueKeyboard(
+	    std::uint16_t scanCode,
+	    Protocol::ButtonAction action,
+	    std::uint8_t keyFlags) noexcept
+	{
+		Protocol::InputEvent input{};
+		input.m_type = Protocol::InputType::Keyboard;
+		input.m_scanCode = scanCode;
+		input.m_action = action;
+		input.m_keyFlags = keyFlags;
+
+		return QueueInput(input, 0, 0);
+	}
+
 	HRESULT ClientSession::QueueReleaseAll() noexcept
 	{
 		Protocol::InputEvent input{};
@@ -396,14 +410,19 @@ namespace HoloLink
 			return S_FALSE;
 		}
 
-		const bool release = input.m_type == Protocol::InputType::ReleaseAll;
-		const bool up = input.m_type == Protocol::InputType::MouseButton &&
-			input.m_action == Protocol::ButtonAction::Up;
+		const bool hasPoint = input.m_type == Protocol::InputType::MouseMove ||
+		                      input.m_type == Protocol::InputType::MouseButton ||
+		                      input.m_type == Protocol::InputType::MouseWheel;
+
+		const bool canRelease =
+		    input.m_type == Protocol::InputType::MouseButton || input.m_type == Protocol::InputType::Keyboard;
+
+		const bool up = canRelease && input.m_action == Protocol::ButtonAction::Up;
 
 		RECT bounds{};
 
-		// 창 크기를 읽지 못해도 해제 요청은 전달해야 한다.
-		if (!release)
+		// 마우스 좌표가 필요한 입력만 영상 창 크기를 조회한다.
+		if (hasPoint)
 		{
 			const HWND window = GetWindow();
 
@@ -431,7 +450,7 @@ namespace HoloLink
 				return S_FALSE;
 			}
 
-			if (!release && !TryMapInputPoint(bounds, stream, x, y, input))
+			if (hasPoint && !TryMapInputPoint(bounds, stream, x, y, input))
 			{
 				if (!up)
 				{
@@ -470,8 +489,10 @@ namespace HoloLink
 
 		if (m_inputCount == InputCapacity)
 		{
-			const bool up = input.m_type == Protocol::InputType::MouseButton &&
-				input.m_action == Protocol::ButtonAction::Up;
+			const bool canRelease =
+			    input.m_type == Protocol::InputType::MouseButton || input.m_type == Protocol::InputType::Keyboard;
+
+			const bool up = canRelease && input.m_action == Protocol::ButtonAction::Up;
 
 			if (!up && input.m_type != Protocol::InputType::ReleaseAll)
 			{
@@ -674,6 +695,7 @@ namespace HoloLink
 					{
 						// 버튼 상태가 어긋나면 연결 종료 경로로 서버의 보유 상태를 정리한다.
 						if (input.m_type == Protocol::InputType::MouseButton ||
+						    input.m_type == Protocol::InputType::Keyboard ||
 						    input.m_type == Protocol::InputType::ReleaseAll)
 						{
 							RequestStop({ HRESULT_FROM_WIN32(ERROR_CONNECTION_ABORTED) });

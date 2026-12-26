@@ -194,9 +194,9 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnThreadMessage(ref MSG message, ref bool handled)
-    {
-        // 영상 HWND에 포커스가 있어도 WPF로 전달되기 전 같은 UI 스레드에서 처리한다.
+	private void OnThreadMessage(ref MSG message, ref bool handled)
+	{
+		// 현재 메시지를 이미 다른 처리기가 처리했다면 다시 처리하지 않는다.
 		if (handled)
 		{
 			return;
@@ -205,6 +205,7 @@ public partial class MainWindow : Window
 		// 자식 HWND 대상 휠은 MessageHook이 처리한다. 여기서는 부모 창 대상으로 한정한다.
 		if (message.message is 0x020A or 0x020E)
 		{
+			// 마우스 휠 메시지면은 FullScreenInputRouter 를 통해 메시지를 처리하도록 한다.
 			if (message.hwnd == new WindowInteropHelper(this).Handle &&
 				_inputRouter?.TryForwardWheel(message.message, message.wParam, message.lParam) == true)
 			{
@@ -214,23 +215,64 @@ public partial class MainWindow : Window
 			return;
 		}
 
-		const int keyDown = 0x0100;
-		if (!IsActive || _isClosing || message.message != keyDown || Keyboard.Modifiers != ModifierKeys.None)
-        {
-            return;
-        }
+		if (!IsActive || _isClosing || message.message is not (0x0100 or 0x0101 or 0x0104 or 0x0105))
+		{
+			return;
+		}
 
-        var key = KeyInterop.KeyFromVirtualKey((int)message.wParam);
-        if ((key == Key.F11 && _viewModel.CanViewVideo) || (key == Key.Escape && _fullScreen.IsActive))
-        {
-            handled = true;
-            // 키를 누르고 있을 때 발생하는 자동 반복은 무시한다.
-            if ((message.lParam & (1 << 30)) == 0)
-            {
-                SetFullScreen(!_fullScreen.IsActive);
-            }
-        }
-    }
+		// MainWindow HWND, NativeVideoHost HWND 에서 발생된 메시지가 아니면 처리하지 않는다.
+		if (message.hwnd == 0 ||
+			(message.hwnd != _videoHost?.Handle && message.hwnd != new WindowInteropHelper(this).Handle))
+		{
+			return;
+		}
+
+		// 이미 서버에 전달한 키인지 확인
+		// 한번 원격으로 전달하기 시작한 키는 해당 키의 Up까지 원격 입력 경로에서 처리
+		if (_inputRouter?.HasPressedKey(message.lParam) == true)
+		{
+			handled = _inputRouter.TryForwardKeyboard(message.message, message.lParam);
+
+			return;
+		}
+
+		// 0x41 같은 코드를 WPF Key 로 변경
+		var key = KeyInterop.KeyFromVirtualKey((int)message.wParam);
+		var modifiers = Keyboard.Modifiers;
+
+		if (modifiers == ModifierKeys.None &&
+			((key == Key.F11 && _viewModel.CanViewVideo) || (key == Key.Escape && _fullScreen.IsActive)))
+		{
+			// 전체 화면 진입, 종료 단축키를 처리한다.
+			handled = true;
+
+			if (message.message == 0x0100 && (message.lParam & (1 << 30)) == 0)
+			{
+				// 전체 화면 변경
+				SetFullScreen(!_fullScreen.IsActive);
+			}
+
+			return;
+		}
+
+		if (!_fullScreen.IsActive)
+		{
+			return;
+		}
+
+		// 시스템 단축키 처리
+		if (key is Key.LWin or Key.RWin || (modifiers & ModifierKeys.Windows) != 0 ||
+			((modifiers & ModifierKeys.Alt) != 0 && key is (Key.Tab or Key.F4)))
+		{
+			// Atl + Tab , Alt + F4 같은 경우 기존 입력 상태를 취소한다.
+			_inputRouter?.CancelInput();
+
+			return;
+		}
+
+		// 최종 원격 입력 전달
+		handled = _inputRouter?.TryForwardKeyboard(message.message, message.lParam) == true;
+	}
 
     private void OnFullScreenClick(object sender, RoutedEventArgs e)
     {

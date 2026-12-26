@@ -35,9 +35,19 @@ public enum RemoteWheelDirection : byte
 	Horizontal = 2
 }
 
+// 네이티브 Protocol의 KeyboardFlag 값과 일치해야 한다.
+[Flags]
+public enum RemoteKeyboardFlags : byte
+{
+	None = 0,
+	Extended = 0x01,
+	Repeat = 0x02
+}
+
 public sealed class NativeClientSession : IDisposable
 {
-    private readonly int _ownerThreadId = Environment.CurrentManagedThreadId; // 생성 스레드 관리
+	private const int ReleaseAllQueued = 0x20040001;
+	private readonly int _ownerThreadId = Environment.CurrentManagedThreadId; // 생성 스레드 관리
     private readonly AutoResetEvent _changed = new(false); // Windows Event 관리
     private readonly RegisteredWaitHandle _registration; // 이벤트 대기 등록 관리
 
@@ -113,7 +123,6 @@ public sealed class NativeClientSession : IDisposable
 		RemoteButtonAction action,
 		out bool releaseAllQueued)
 	{
-		const int ReleaseAllQueued = 0x20040001;
 		VerifyAccessAndLifetime();
 
 		int result = NativeMethods.ClientQueueMouseButton(_handle, x, y, (byte)button, (byte)action);
@@ -133,6 +142,21 @@ public sealed class NativeClientSession : IDisposable
 		ThrowIfFailed(result, "마우스 휠 등록");
 
 		return result == 0;
+	}
+	public bool QueueKeyboard(
+		ushort scanCode,
+		RemoteButtonAction action,
+		RemoteKeyboardFlags keyFlags,
+		out bool releaseAllQueued)
+	{
+		VerifyAccessAndLifetime();
+
+		int result = NativeMethods.ClientQueueKeyboard(_handle, scanCode, (byte)action, (byte)keyFlags);
+
+		ThrowIfFailed(result, "키보드 입력 등록");
+		releaseAllQueued = result == ReleaseAllQueued;
+
+		return result == 0 || releaseAllQueued;
 	}
 
 	public bool QueueReleaseAll()

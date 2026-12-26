@@ -25,4 +25,7 @@ namespace HoloLink::Win32Input
 
 	// 연결 정리 시 마지막으로 보유한 버튼만 현재 위치에서 해제한다.
 	[[nodiscard]] bool ReleaseMouseButton(Protocol::MouseButton button) noexcept;
+
+	// 스캔 코드와 확장 키 정보를 사용하여 키보드 입력을 수행한다.
+	[[nodiscard]] bool SendKeyboard(const Protocol::InputEvent& input) noexcept;
 }

@@ -13,7 +13,7 @@
 #include <chrono> // for std::chrono::steady_clock, std::chrono::microseconds
 #include <condition_variable> // for std::condition_variable
 #include <cstddef> // for std::size_t
-#include <cstdint> // for std::int16_t, std::int32_t, std::uint16_t, std::uint32_t, std::uint64_t
+#include <cstdint> // for std::int16_t, std::int32_t, std::uint8_t, std::uint16_t, std::uint32_t, std::uint64_t
 #include <mutex> // for std::mutex
 #include <optional> // for std::optional
 #include <thread> // for std::jthread
@@ -65,6 +65,11 @@ namespace HoloLink
 		    std::int32_t y,
 		    Protocol::WheelDirection direction,
 		    std::int16_t delta) noexcept;
+
+		[[nodiscard]] HRESULT QueueKeyboard(
+		    std::uint16_t scanCode,
+		    Protocol::ButtonAction action,
+		    std::uint8_t keyFlags) noexcept;
 
 		[[nodiscard]] HRESULT QueueReleaseAll() noexcept;
 

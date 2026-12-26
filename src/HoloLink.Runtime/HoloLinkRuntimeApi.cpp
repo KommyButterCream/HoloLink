@@ -186,7 +186,7 @@ extern "C" HOLOLINK_RUNTIME_API
 std::uint32_t __cdecl HoloLink_GetAbiVersion() noexcept
 {
 	// 호환되지 않는 공개 ABI 변경 시 버전을 올린다.
-	return 17U;
+	return 18U;
 }
 
 extern "C" HOLOLINK_RUNTIME_API
@@ -489,6 +489,21 @@ HRESULT __cdecl HoloLink_ClientQueueMouseWheel(
 	    [x, y, direction, delta](HoloLink::ClientSession& session) -> HRESULT
 	    {
 		    return session.QueueMouseWheel(x, y, static_cast<HoloLink::Protocol::WheelDirection>(direction), delta);
+	    });
+}
+
+extern "C" HOLOLINK_RUNTIME_API
+HRESULT __cdecl HoloLink_ClientQueueKeyboard(
+    HoloLinkClientHandle client,
+    std::uint16_t scanCode,
+    std::uint8_t action,
+    std::uint8_t keyFlags) noexcept
+{
+	return InvokeSession(
+	    client,
+	    [scanCode, action, keyFlags](HoloLink::ClientSession& session) -> HRESULT
+	    {
+		    return session.QueueKeyboard(scanCode, static_cast<HoloLink::Protocol::ButtonAction>(action), keyFlags);
 	    });
 }
 

@@ -308,6 +308,12 @@ extern "C"
 	    std::uint8_t direction,
 	    std::int16_t delta) noexcept;
 
+	HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientQueueKeyboard(
+	    HoloLinkClientHandle client,
+	    std::uint16_t scanCode,
+	    std::uint8_t action,
+	    std::uint8_t keyFlags) noexcept;
+
 	HOLOLINK_RUNTIME_API HRESULT __cdecl HoloLink_ClientQueueReleaseAll(HoloLinkClientHandle client) noexcept;
 
 	// =====================================================================

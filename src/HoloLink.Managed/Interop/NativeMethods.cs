@@ -133,6 +133,10 @@ internal static partial class NativeMethods
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
 	internal static partial int ClientQueueMouseWheel(nint client, int x, int y, byte direction, short delta);
 
+	[LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientQueueKeyboard")]
+	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
+	internal static partial int ClientQueueKeyboard(nint client, ushort scanCode, byte action, byte keyFlags);
+
 	[LibraryImport(LibraryName, EntryPoint = "HoloLink_ClientQueueReleaseAll")]
 	[UnmanagedCallConv(CallConvs = new[] { typeof(CallConvCdecl) })]
 	internal static partial int ClientQueueReleaseAll(nint client);

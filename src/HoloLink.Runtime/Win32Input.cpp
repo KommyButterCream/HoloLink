@@ -158,4 +158,29 @@ namespace HoloLink::Win32Input
 
 		return TryBuildButton(button, Protocol::ButtonAction::Up, up) && SendInput(1, &up, sizeof(INPUT)) == 1;
 	}
+
+	bool SendKeyboard(const Protocol::InputEvent& input) noexcept
+	{
+		if (input.m_type != Protocol::InputType::Keyboard || !Protocol::IsValidInputEvent(input))
+		{
+			return false;
+		}
+
+		INPUT event{};
+		event.type = INPUT_KEYBOARD;
+		event.ki.wScan = input.m_scanCode;
+		event.ki.dwFlags = KEYEVENTF_SCANCODE;
+
+		if ((input.m_keyFlags & Protocol::KeyboardFlagExtended) != 0)
+		{
+			event.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+		}
+
+		if (input.m_action == Protocol::ButtonAction::Up)
+		{
+			event.ki.dwFlags |= KEYEVENTF_KEYUP;
+		}
+
+		return SendInput(1, &event, sizeof(INPUT)) == 1;
+	}
 }

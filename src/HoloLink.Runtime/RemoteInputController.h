@@ -40,17 +40,26 @@ namespace HoloLink
 	private:
 		static constexpr std::size_t ButtonCount = static_cast<std::size_t>(Protocol::MouseButton::X2);
 
-		struct ButtonState
+		static constexpr std::size_t ScanCodeCount = 128;
+		static constexpr std::size_t KeyCount = ScanCodeCount * 2;
+		static constexpr std::size_t InputCount = ButtonCount + KeyCount;
+
+		struct InputState
 		{
-			std::array<IOCPNetwork::ConnectionId, MaxClients> m_owners{};	// 현재 해당 버튼을 누르고 있는 접속자들의 목록
-			bool m_injected = false;										// HoloLink가 Windows에 해당 버튼의 Down 이벤트를
+			std::array<IOCPNetwork::ConnectionId, MaxClients> m_owners{};	// 현재 해당 버튼 또는 키를 누르고 있는 접속자들의 목록
+			bool m_injected = false;										// HoloLink가 Windows에 해당 입력의 Down 이벤트를
 																			// 정상적으로 전달한 뒤 아직 Up 이벤트를 성공적으로 전달하지 못한 상태
+			Protocol::InputEvent m_keyUp{};									// 연결 종료 및 해제 재시도를 위해 보관하는 키보드 Up 이벤트
 		};
 
 		void ApplyMouseButton(const PendingInput& pending, POINT point, bool mapped) noexcept;
+		void ApplyKeyboard(const PendingInput& pending) noexcept;
+
+		static std::size_t GetKeyIndex(const Protocol::InputEvent& input) noexcept;
+
 		void ScheduleResetLocked(IOCPNetwork::ConnectionId id, const Protocol::InputEvent& input);
 		void ReleaseAll(IOCPNetwork::ConnectionId id) noexcept;
-		static bool HasOwner(const ButtonState& state) noexcept;
+		static bool HasOwner(const InputState& state) noexcept;
 		[[nodiscard]] bool ReleaseUnused(std::size_t index) noexcept;
 
 	private:
@@ -59,6 +68,6 @@ namespace HoloLink
 		std::size_t m_head = 0;								// 가장 오래된 데이터(다음에 꺼낼 위치)
 		std::size_t m_count = 0;							// m_head 위치 부터 현재 큐에 쌓여 있는 개수
 		std::array<PendingInput, MaxClients> m_resets{};	// 큐 포화 시 긴급 해제 요청
-		std::array<ButtonState, ButtonCount> m_buttons{};	// 현재 마우스 버튼 상태
+		std::array<InputState, InputCount> m_states{};    // 마우스 버튼 및 키보드의 눌림 상태
 	};
 }

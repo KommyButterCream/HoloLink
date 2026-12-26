@@ -628,10 +628,17 @@ namespace HoloLink
 
 		Protocol::InputEvent input{};
 
-		if (!Protocol::ReadInputEvent(packet.View().payload, input) ||
-			input.m_epoch != m_streamInfo.m_epoch ||
-			input.m_x >= m_streamInfo.m_width ||
-			input.m_y >= m_streamInfo.m_height)
+		if (!Protocol::ReadInputEvent(packet.View().payload, input) || input.m_epoch != m_streamInfo.m_epoch)
+		{
+			DisconnectClient(id, HoloLinkActivityKind::ProtocolError);
+
+			return;
+		}
+
+		const bool hasPoint = input.m_type == Protocol::InputType::MouseMove ||
+			input.m_type == Protocol::InputType::MouseButton || input.m_type == Protocol::InputType::MouseWheel;
+
+		if (hasPoint && (input.m_x >= m_streamInfo.m_width || input.m_y >= m_streamInfo.m_height))
 		{
 			DisconnectClient(id, HoloLinkActivityKind::ProtocolError);
 
